@@ -1,6 +1,6 @@
 # Say Chess
 
-**[Play in Telegram](https://t.me/SayChessBot?startapp)** · **[Play in the browser](https://aitela3d.github.io/say-chess/)**
+**[Play in Telegram](https://t.me/SayChessBot?startapp)** · **[Play in the browser](https://aitela3d-say-chess.static.hf.space/)**
 
 ![A game played by voice](public/preview.jpg)
 
