@@ -1,0 +1,29 @@
+# Say Chess
+
+**[Play in the browser](https://aitela3d.github.io/say-chess/)**
+
+![A game played by voice](public/preview.jpg)
+
+Play chess by saying your moves: “knight f3”, “queen takes f7”, «конь эф три», «короткая рокировка».
+
+Speech is recognised on your own device by [TinyASR](https://github.com/dkaraush/tinyasr), Telegram's open speech model, running in the browser as WebAssembly. The audio is not sent anywhere. The first start downloads about 36 MB, most of it the English / Russian / Ukrainian model from Hugging Face; the browser then keeps it.
+
+- The board, the rules and the computer opponent also run in the page. There is no server.
+- Works as a web page and as a Telegram Mini App. Moves by hand work too.
+- The app plays only legal moves. If a phrase fits two moves, or was not heard clearly, it asks.
+
+## How a phrase becomes a move
+1. While you speak, TinyASR's streaming session shows the words (`src/asr.worker.ts`).
+2. When you pause, a second full-context pass reads the whole phrase.
+3. `src/parse.ts` matches both readings with the legal moves of the position. `npm test` checks it.
+
+## Run it
+```bash
+npm install
+npm run dev
+```
+
+## Licence
+GPL-3.0-or-later (see `LICENSE`), because the app includes [Stockfish](https://stockfishchess.org) ([stockfish.js](https://github.com/nmrugg/stockfish.js) 19 lite), [chessground](https://github.com/lichess-org/chessground) and [chessops](https://github.com/niklasf/chessops). Pieces: Colin M.L. Burnett (cburnett), from chessground. TinyASR and its model: Apache-2.0 (`public/asr/LICENSE-tinyasr.txt`). Voice detection: [Silero VAD](https://github.com/snakers4/silero-vad), MIT (`public/asr/LICENSE-silero-vad.txt`).
+
+Not affiliated with Telegram.
