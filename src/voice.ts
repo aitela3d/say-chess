@@ -126,20 +126,30 @@ export class Voice {
 
   /** Opens the microphone. Call from a tap: phones ask for permission here. */
   async start() {
-    if (this.mic) return;
+    if (this.mic || this.state !== 'ready') return;
+    this.set('loading');  // a second tap must not open a second microphone
     const ctx = new AudioContext();
     let stream: MediaStream;
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('no microphone here');
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
-    } catch (e) { void ctx.close(); this.ev.onError('mic', String((e as Error)?.message ?? e)); return; }
+    } catch (e) { void ctx.close(); this.set('ready'); this.ev.onError('mic', String((e as Error)?.message ?? e)); return; }
     await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
     const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'p');
-    node.port.onmessage = (e) => this.feed(e.data);
+    // A phone's microphone gives silence at first. "Listening" is shown only when sound really comes in, or the first word would be lost.
+    const live = new Promise<void>((ok) => {
+      const late = setTimeout(ok, 1500);
+      node.port.onmessage = (e) => {
+        const pcm: Float32Array = e.data;
+        if (this.state === 'listening') this.feed(pcm);
+        else if (pcm.some((v) => v !== 0)) { clearTimeout(late); ok(); }
+      };
+    });
     src.connect(node);
-    if (ctx.state === 'suspended') await ctx.resume();
     this.mic = { stream, ctx };
-    this.listen();
+    if (ctx.state === 'suspended') await ctx.resume();
+    await live;
+    if (this.mic?.ctx === ctx) this.listen();
   }
 
   /** Starts a fresh phrase: what was said before is forgotten. */
@@ -159,9 +169,11 @@ export class Voice {
   }
 
   stop() {
+    const opening = this.mic && this.state === 'loading';
     this.mic?.stream.getTracks().forEach((t) => t.stop());
     void this.mic?.ctx.close();
     this.mic = null;
+    if (opening) this.set('ready');
     if (this.state !== 'listening') return;
     this.worker?.postMessage({ type: 'stop' });
     this.set('ready'); this.ev.onLevel(0);
