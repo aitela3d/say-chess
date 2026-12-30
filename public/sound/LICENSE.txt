@@ -1,0 +1,3 @@
+Sounds of a wooden chess board: Stefan Haack (https://shaack.com), from https://github.com/shaack/chess-console
+Licence: Creative Commons Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+Changes: cut into separate files, levelled; "check" and "end" are made from the same recordings at another pitch.

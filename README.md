@@ -24,6 +24,6 @@ npm run dev
 ```
 
 ## Licence
-GPL-3.0-or-later (see `LICENSE`), because the app includes [Stockfish](https://stockfishchess.org) ([stockfish.js](https://github.com/nmrugg/stockfish.js) 19 lite), [chessground](https://github.com/lichess-org/chessground) and [chessops](https://github.com/niklasf/chessops). Pieces: Colin M.L. Burnett (cburnett), from chessground. TinyASR and its model: Apache-2.0 (`public/asr/LICENSE-tinyasr.txt`). Voice detection: [Silero VAD](https://github.com/snakers4/silero-vad), MIT (`public/asr/LICENSE-silero-vad.txt`).
+GPL-3.0-or-later (see `LICENSE`), because the app includes [Stockfish](https://stockfishchess.org) ([stockfish.js](https://github.com/nmrugg/stockfish.js) 19 lite), [chessground](https://github.com/lichess-org/chessground) and [chessops](https://github.com/niklasf/chessops). Pieces: Colin M.L. Burnett (cburnett), from chessground. Board sounds: [Stefan Haack](https://github.com/shaack/chess-console), CC BY 4.0, edited (`public/sound/LICENSE.txt`). TinyASR and its model: Apache-2.0 (`public/asr/LICENSE-tinyasr.txt`). Voice detection: [Silero VAD](https://github.com/snakers4/silero-vad), MIT (`public/asr/LICENSE-silero-vad.txt`).
 
 Not affiliated with Telegram.

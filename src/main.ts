@@ -10,6 +10,7 @@ import { makeSan } from 'chessops/san';
 import type { NormalMove, Role } from 'chessops/types';
 import { makeSquare, parseSquare, parseUci } from 'chessops/util';
 import { Engine, type Level } from './engine';
+import { playSound, wakeSound } from './sound';
 import { legalMoves, parseHeard, type Legal } from './parse';
 import { TEXT, type Lang } from './text';
 import { modelIsHere, Voice } from './voice';
@@ -106,7 +107,7 @@ function apply(move: NormalMove, byVoice: boolean, mine: boolean): string {
   choices = [];
   const o = pos.outcome();
   over = pos.isCheckmate() ? (mine ? t.win : t.lose) : o || repeated() || pos.halfmoves >= 100 ? t.draw : '';
-  click(mine ? 1 : 0.8);
+  knock(san, mine);
   return san;
 }
 function repeated() { const key = (f: string) => f.split(' ').slice(0, 4).join(' '), now = key(makeFen(pos.toSetup())); return plies.filter((p) => key(p.fen) === now).length >= 2; }
@@ -132,14 +133,10 @@ function undo() {
 }
 function newGame() { turnId++; thinking = false; over = ''; choices = []; plies = []; pos = Chess.default(); say(t.hello, t.try); }
 
-let audio: AudioContext | undefined;
-function click(pitch: number) {
-  if (voice.state === 'listening' || !navigator.userActivation?.hasBeenActive) return;  // the microphone would hear it
-  audio ??= new AudioContext();
-  const o = audio.createOscillator(), g = audio.createGain(), n = audio.currentTime;
-  o.type = 'triangle'; o.frequency.setValueAtTime(420 * pitch, n); o.frequency.exponentialRampToValueAtTime(140 * pitch, n + 0.07);
-  g.gain.setValueAtTime(0.25, n); g.gain.exponentialRampToValueAtTime(0.001, n + 0.09);
-  o.connect(g).connect(audio.destination); o.start(n); o.stop(n + 0.1);
+/** The microphone hears these too: they are too short to be taken for speech (checked with the recordings). */
+function knock(san: string, mine: boolean) {
+  playSound(san.includes('+') ? 'check' : san.includes('x') ? 'capture' : san.startsWith('O') ? 'castle' : mine ? 'move' : 'move2');
+  if (over) playSound('end', 0.28);
 }
 
 function label() {
@@ -192,6 +189,7 @@ $('mic').onclick = async () => {
 $('undo').onclick = undo; $('new').onclick = newGame;
 $('lang').onclick = (e) => { const v = (e.target as HTMLElement).dataset.v as Lang; if (v) { lang = v; save('lang', v); words(); } };
 $('level').onclick = (e) => { const v = (e.target as HTMLElement).dataset.v as Level; if (v) { level = v; save('level', v); words(); } };
+for (const e of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(e, wakeSound, { capture: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) voice.stop(); });
 window.addEventListener('resize', () => ground.redrawAll());
 window.addEventListener('keydown', (e) => { if (e.code === 'Space' && !(e.target as HTMLElement).closest('button')) { e.preventDefault(); $('mic').click(); } });
@@ -215,4 +213,4 @@ if (/tgWebApp/.test(location.hash)) {
   document.head.append(s);
 }
 
-if (import.meta.env.DEV) Object.assign(window, { sayChess: { voice, engine, state: () => ({ fen: makeFen(pos.toSetup()), sans: plies.map((p) => p.san), heard, note, choices: choices.length, thinking, over }), listen: () => voice.listen(), set: (fen: string) => { newGame(); pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap(); say('', t.your); } } });
+if (import.meta.env.DEV) Object.assign(window, { sayChess: { voice, engine, playSound, wakeSound, state: () => ({ fen: makeFen(pos.toSetup()), sans: plies.map((p) => p.san), heard, note, choices: choices.length, thinking, over }), listen: () => voice.listen(), set: (fen: string) => { newGame(); pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap(); say('', t.your); } } });
