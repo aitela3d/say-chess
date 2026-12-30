@@ -19,7 +19,8 @@ export type Heard =
   | { kind: 'illegal' }
   | { kind: 'command'; name: Command }
   | { kind: 'pick'; index: number }
-  | { kind: 'none' };
+  /** `more`: only half of a move so far ("knight", "e2") */
+  | { kind: 'none'; more?: boolean };
 export type Command = 'undo' | 'new' | 'yes' | 'no' | 'flip';
 
 export function legalMoves(pos: Chess): Legal[] {
@@ -137,6 +138,9 @@ function tokenize(text: string): Token[] {
   return out;
 }
 
+/** Nothing but chess words in it. */
+const known = (s: string) => (s.match(/\p{L}+|\d+/gu) ?? []).every((w) => PIECES.has(w) || FILES.has(w) || CAPTURE.has(w));
+
 interface Ref { file?: number; rank?: number }
 const fits = (s: Square, r: Ref) => (r.file === undefined || squareFile(s) === r.file) && (r.rank === undefined || squareRank(s) === r.rank);
 
@@ -150,6 +154,9 @@ const alike = (f: number) => {
 export function clean(text: string): string {
   return text.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\- ]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
+
+/** A piece is named, but no square yet: "knight", "knight of…" */
+export const unfinished = (text: string) => { const t = tokenize(clean(text)); return t.some((q) => q.t === 'piece' && q.sure) && !t.some((q) => q.t === 'rank'); };
 
 export function parseSpeech(text: string, pos: Chess, asking = false): Heard {
   const s = clean(text);
@@ -182,7 +189,7 @@ export function parseSpeech(text: string, pos: Chess, asking = false): Heard {
 
   const full = refs.filter((r) => r.file !== undefined && r.rank !== undefined);
   const dest = full.length ? full[full.length - 1] : undefined;
-  if (!dest && !victim) return { kind: 'none' };  // "knight": the rest has not been said yet
+  if (!dest && !victim) return { kind: 'none', more: known(s) };  // "knight": the rest has not been said yet
   const from = dest ? refs[refs.indexOf(dest) - 1] : refs[0];
 
   const pick = (o: { dest?: Ref; from?: Ref; role?: Role }) => legal.filter((m) =>
@@ -198,7 +205,7 @@ export function parseSpeech(text: string, pos: Chess, asking = false): Heard {
   if (exact.length) return decide(exact, []);
 
   // "e2" with a piece of ours on it: the first half of "e2 e4"
-  if (dest && !mover && !from && pos.board[pos.turn].has((dest.rank! * 8 + dest.file!) as Square)) return { kind: 'none' };
+  if (dest && !mover && !from && pos.board[pos.turn].has((dest.rank! * 8 + dest.file!) as Square)) return { kind: 'none', more: true };
 
   const guesses = [
     ...(from ? pick({ dest, role }) : []),
@@ -206,25 +213,6 @@ export function parseSpeech(text: string, pos: Chess, asking = false): Heard {
     ...(dest ? alike(dest.file!).flatMap((file) => pick({ dest: { file, rank: dest.rank }, from, role })) : []),
   ];
   return decide([], guesses);
-}
-
-/**
- * The phrase was heard twice: `full` by the accurate pass over the whole recording, `live` word by word. Usually they agree.
- * When they would play different moves, the one that also heard a piece name wins; otherwise the player is asked.
- */
-export function parseHeard(full: string, live: string, pos: Chess, asking = false): { heard: Heard; text: string } {
-  const a = parseSpeech(full, pos, asking), b = parseSpeech(live, pos, asking);
-  const named = (s: string) => tokenize(clean(s)).some((t) => t.t === 'piece' && t.sure);
-  const A = { heard: a, text: full }, B = { heard: b, text: live };
-  if (a.kind === 'none' || a.kind === 'illegal') return b.kind === 'move' || b.kind === 'command' || b.kind === 'pick' || (b.kind === 'choice' && !b.guess) ? B : full ? A : B;
-  if (a.kind !== 'move') return a.kind === 'choice' && b.kind === 'move' ? B : A;
-  if (b.kind === 'move') {
-    if (uci(a.move) === uci(b.move)) return A;
-    if (named(full) !== named(live)) return named(full) ? A : B;
-    return { heard: { kind: 'choice', moves: [a.move, b.move], guess: true }, text: full };
-  }
-  if (named(live) && !named(full)) return b.kind === 'none' ? { heard: { kind: 'choice', moves: [a.move], guess: true }, text: full } : B;
-  return A;
 }
 
 function decide(exact: Legal[], guesses: Legal[]): Heard {

@@ -11,7 +11,8 @@ import type { NormalMove, Role } from 'chessops/types';
 import { makeSquare, parseSquare, parseUci } from 'chessops/util';
 import { Engine, type Level } from './engine';
 import { playSound, wakeSound } from './sound';
-import { legalMoves, parseHeard, type Legal } from './parse';
+import { tidy, understand } from './match';
+import { legalMoves, type Heard, type Legal } from './parse';
 import { TEXT, type Lang } from './text';
 import { modelIsHere, Voice } from './voice';
 
@@ -31,7 +32,7 @@ let plies: Ply[] = [];
 let thinking = false, turnId = 0, over = '';
 let choices: Legal[] = [], guess = false;
 let heard = '', live = false, note = '', warn = false;
-let progress = 0, haveModel = false, settle: ReturnType<typeof setTimeout> | undefined;
+let knocked = 0, progress = 0, haveModel = false, settle: ReturnType<typeof setTimeout> | undefined;
 
 const engine = new Engine();
 const FIGURE: Record<string, string> = { N: '♘', B: '♗', R: '♖', Q: '♕', K: '♔' };
@@ -57,29 +58,46 @@ const myTurn = () => pos.turn === 'white' && !thinking && !over;
 /** Words of the phrase so far: only shown. */
 function onWords(text: string) {
   clearTimeout(settle);
-  heard = text; live = true; warn = false; if (!choices.length) note = '';
+  heard = myTurn() ? tidy(text, pos, lang) : text; live = true; warn = false; if (!choices.length) note = '';
   $('heard').textContent = heard; $('heard').className = 'live'; $('note').textContent = note; $('note').className = '';
 }
 
 /** The player has paused: play the move, ask, or wait for the rest of the phrase. */
-function onPhrase(full: string, shown: string) {
+function onPhrase(readings: string[], shown: string, stage: 'early' | 'first' | 'all') {
+  const said = readings.filter((r) => r);
+  if (!said.length && shown) said.push(shown);
+  if (said.length) clearTimeout(settle);
+  const { heard: h, sure, wait } = understand(said, pos, lang, choices.length > 0), text = said[0] ?? '';
+  if (!myTurn() && h.kind !== 'command') return stage === 'early' ? undefined : voice.listen();
+  if (!sure && stage !== 'all') return stage === 'first' ? voice.more() : undefined;
+  if (h.kind === 'none') {
+    if (!text) { if (!choices.length && performance.now() - knocked > 2000) say(live ? '' : heard, t.again); return; }
+    onWords(text);
+    if (!h.more) voice.listen();  // not about chess: the next phrase starts afresh
+    settle = setTimeout(() => { if (voice.state === 'listening') { say('', myTurn() ? t.your : note); if (h.more) voice.listen(); } }, 2500);
+    return;
+  }
   clearTimeout(settle);
-  const asking = choices.length > 0, { heard: h, text } = parseHeard(full, shown, pos, asking);
-  if (h.kind === 'none') { onWords(text || shown); settle = setTimeout(() => { if (voice.state === 'listening') { say('', myTurn() ? t.your : note); voice.listen(); } }, 2500); return; }
+  if (wait) { onWords(text); settle = setTimeout(() => { if (voice.state === 'listening' && myTurn()) act(h, text); }, 1000); return; }
+  act(h, text);
+}
+
+function act(h: Exclude<Heard, { kind: 'none' }>, text: string) {
+  const asking = choices.length > 0;
   voice.listen();
   if (h.kind === 'command') {
     if (h.name === 'undo') return undo();
     if (h.name === 'new') return newGame();
     if (h.name === 'flip') { ground.toggleOrientation(); return render(); }
     if (h.name === 'yes' && choices.length === 1) return play(choices[0]!, true);
+    if (h.name === 'yes' && choices.length) return say(heard, t.which);
     if (h.name === 'no' && asking) choices = [];
     return say('', myTurn() ? t.your : t.think);
   }
   if (h.kind === 'pick') { const m = choices[h.index]; return m ? play(m, true) : render(); }
-  if (!myTurn()) return say('', over || t.think);
-  if (h.kind === 'move') return play(h.move, true);
-  if (h.kind === 'choice') { choices = h.moves; guess = h.guess; return say(text, h.guess ? t.mean : t.which); }
-  choices = []; say(text, t.illegal, true); tg?.HapticFeedback?.notificationOccurred('error');
+  if (h.kind === 'move') { voice.keep(h.move.role !== 'pawn'); return play(h.move, true); }
+  if (h.kind === 'choice') { choices = h.moves; guess = h.guess; return say(tidy(text, pos, lang), h.moves.length === 1 ? t.mean : t.which); }
+  choices = []; say(tidy(text, pos, lang), t.illegal, true); tg?.HapticFeedback?.notificationOccurred('error');
 }
 
 function byHand(from: Key, to: Key) {
@@ -127,14 +145,16 @@ async function reply() {
 
 function undo() {
   if (!plies.length) return;
+  clearTimeout(settle);
   turnId++; thinking = false; over = ''; choices = [];
   do { pos = Chess.fromSetup(parseFen(plies.pop()!.fen).unwrap()).unwrap(); } while (plies.length && pos.turn !== 'white');
   say('', t.your);
 }
-function newGame() { turnId++; thinking = false; over = ''; choices = []; plies = []; pos = Chess.default(); say(t.hello, t.try); }
+function newGame() { clearTimeout(settle); turnId++; thinking = false; over = ''; choices = []; plies = []; pos = Chess.default(); say(t.hello, t.try); }
 
 /** The microphone hears these too: they are too short to be taken for speech (checked with the recordings). */
 function knock(san: string, mine: boolean) {
+  knocked = performance.now();
   playSound(san.includes('+') ? 'check' : san.includes('x') ? 'capture' : san.startsWith('O') ? 'castle' : mine ? 'move' : 'move2');
   if (over) playSound('end', 0.28);
 }

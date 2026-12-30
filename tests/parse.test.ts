@@ -1,7 +1,8 @@
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { describe, expect, it } from 'vitest';
-import { parseHeard, parseSpeech, uci } from '../src/parse';
+import { tidy, understand } from '../src/match';
+import { parseSpeech, uci } from '../src/parse';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const at = (fen: string) => Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
@@ -54,10 +55,16 @@ describe('commands', () => {
   it.each([['Назад.', '/undo'], ['Take back.', '/undo'], ['Новая игра!', '/new'], ['Да.', '/yes'], ['Yes', '/yes'], ['Нет', '/no'], ['Второй', '#1'], ['One.', '#0']])('%s', (t, want) => expect(say(t)).toBe(want));
 });
 
-describe('two readings of one phrase', () => {
-  const two = (full: string, live: string, fen = START) => { const h = parseHeard(full, live, at(fen)).heard; return h.kind === 'move' ? uci(h.move) : h.kind === 'choice' ? '?' + h.moves.map(uci).join(',') : h.kind; };
+describe('what it sounds like', () => {
+  const told = (readings: string[], lang: 'en' | 'ru' = 'en', fen = START) => { const h = understand(readings, at(fen), lang).heard; return h.kind === 'move' ? uci(h.move) : h.kind === 'choice' ? '?' + h.moves.map(uci).join(',') : h.kind === 'none' && h.more ? 'half' : h.kind; };
   it.each([
-    ['Конь f3.', 'Конь f3.', 'g1f3'], ['F3.', 'Конь f3.', 'g1f3'], ['Конь З3.', 'Конь С3.', 'b1c3'], ['E4.', '', 'e2e4'], ['', 'e4', 'e2e4'],
-    ['E2 to e4.', 'E22E4...', 'e2e4'], ['D4.', 'E4.', '?d2d4,e2e4'], ['F4.', 'Конь f4.', 'illegal'], ['F3.', 'Конь...', '?f2f3'], ['', 'Ко...', 'none'],
-  ])('%s / %s', (a, b, want) => expect(two(a, b)).toBe(want));
+    [['Night f3.'], 'g1f3'], [['Knight F3.', '', ''], 'g1f3'], [['e4.', 'Before.', 'He fought.'], 'e2e4'], [['He fought.', 'He fought.', 'He fought.'], '?e2e4'], [['83.', '83.', '83.'], '?h2h3,a2a3,e2e3'],
+    [['Knight age 3.', 'Knight age 3.', 'Now it is free.'], 'g1h3'], [['Deford.', 'D four.', 'D...'], 'd2d4'], [['Knight.', 'Knight.', 'Knight.'], 'half'], [['Knight at three.', 'Knight at three.', 'Knight at three.'], '?g1h3,g1f3,b1a3'], [['Knight.', 'Knight.', 'Neither.'], 'half'], [['Knight of.', 'Knight of the.', 'Knight.'], 'half'], [['E2.', 'E2.', 'E2.'], 'half'], [['Queen h5.', 'Queen h5.', 'Queen h5.'], 'illegal'],
+  ])('en %s', (r, want) => expect(told(r)).toBe(want));
+  it.each([
+    [['Конь f3.'], 'g1f3'], [['Конь Ц3.', 'Конь СH3.', 'Конь ТС-3.'], 'b1c3'], [['Е4.', 'Эд четыре.', 'Эджи тыры.'], 'e2e4'], [['CH3.', 'С3.', 'CH3.'], 'c2c3'], [['Конь.'], 'half'],
+  ])('ru %s', (r, want) => expect(told(r, 'ru')).toBe(want));
+  it.each(['Let me think.', 'Okay.', 'Oh no.', 'Hello, how are you?', 'What should I play here?', 'Really?', 'Thank you.', 'She said she would be there.', 'Wow.'])('leaves talk alone: %s', (s) => expect(told([s, s, s])).toBe('none'));
+  it.each(['Дай подумать.', 'Ладно.', 'Так.', 'Ой, нет.', 'Очень круто.', 'Спасибо.', 'Привет, как дела?', 'Ого!'])('leaves talk alone: %s', (s) => expect(told([s, s, s], 'ru')).toBe('none'));
+  it.each([['Night F3...', 'en', 'Knight f3'], ['Night', 'en', 'Knight'], ['Before.', 'en', 'b4'], ['Конь эф три', 'ru', 'Конь f3'], ['Hello', 'en', 'Hello']] as const)('shows %s as %s: %s', (s, lang, want) => expect(tidy(s, at(START), lang)).toBe(want));
 });

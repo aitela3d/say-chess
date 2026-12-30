@@ -13,9 +13,12 @@ Speech is recognised on your own device by [TinyASR](https://github.com/dkaraush
 - The app plays only legal moves. If a phrase fits two moves, or was not heard clearly, it asks.
 
 ## How a phrase becomes a move
-1. While you speak, TinyASR's streaming session shows the words (`src/asr.worker.ts`).
-2. When you pause, a second full-context pass reads the whole phrase.
-3. `src/parse.ts` matches both readings with the legal moves of the position. `npm test` checks it.
+A general speech model finds “e4” hard: it is half a second long and sounds like “he fought”. So the app helps it.
+
+1. While you speak, TinyASR's streaming session shows the words. The model also tells when you have finished, even in a noisy room (`src/asr.worker.ts`).
+2. A full-context pass then reads the phrase. It gets hint words (TinyASR's own context biasing: knight, bishop, castle…) and hears your previous move right before the new one, so it already knows your voice and the subject. That recording stays in memory and is replaced as you play.
+3. If the result is not clear, the phrase is read twice more in slightly different ways.
+4. `src/match.ts` compares all readings with the moves that are legal now, by how they sound. A clear match is played, a doubtful one is asked about, and ordinary talk is left alone. `npm test` checks it.
 
 ## Run it
 ```bash
