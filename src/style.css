@@ -57,6 +57,7 @@ button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke
 #foot { margin: 0; text-align: center; font-size: 15px; color: var(--dim); }
 #foot a { color: inherit; }
 @media (max-width: 899px) { .side:has(#choices button) :is(#miclabel, #moves) { display: none; } }
+@media (max-width: 899px) and (max-height: 760px) { .say { min-height: 54px; } #mic { width: 74px; height: 74px; } }
 @media (min-width: 900px) {
   #app { --b: min(calc(100dvh - 90px), calc(100vw - 440px), 760px); max-width: none; width: calc(var(--b) + 400px); display: grid; grid-template: auto 1fr / var(--b) 1fr; column-gap: 24px; align-content: center; }
   header { grid-column: 1 / -1; padding: 12px 0; }
