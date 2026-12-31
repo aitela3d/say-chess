@@ -5,10 +5,9 @@ export type Lang = 'en' | 'ru';
 const words = (s: string) => s.split(' ');
 /** Lower case, no punctuation, "ё" as "е". */
 export function clean(text: string): string {
-  return text.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\- ]+/gu, ' ').replace(/(fox|фокс)[ -](trot|трот)(?=[ \d]|$)/g, '$1$2').replace(/\s+/g, ' ')
+  return mend(text.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\- ]+/gu, ' ').replace(/(fox|фокс)[ -](trot|трот)(?=[ \d]|$)/g, '$1$2').replace(/\s+/g, ' ')
     .replace(/(\p{L}{3,} )2 ?(?=[a-h] ?[1-8]( |$))/gu, '$1to ')  // "Knight 2F3"
-    .replace(/([a-z]{3,} )2([1-8])(?= |$)/g, '$1to e$2').trim();  // "Pawn 24" is "pawn to e four"
-
+    .replace(/([a-z]{3,} )2([1-8])(?= |$)/g, '$1to e$2').trim());  // "Pawn 24" is "pawn to e four"
 }
 
 /** Every name of a piece: how it is written, then its forms and what a general speech model writes instead of it. The first name is the usual one. */
@@ -19,7 +18,7 @@ const PIECE: Record<Lang, Record<Role, [title: string, forms: string][]>> = {
     rook: [['Rook', 'rook rooks brook brooks rock ruk r'], ['Tower', 'tower towers'], ['Castle', 'castle castles']],
     queen: [['Queen', 'queen queens quinn quin q'], ['Lady', 'lady ladies']],
     king: [['King', 'king kings k']],
-    pawn: [['Pawn', 'pawn pawns pan pans pon pond ponds porn prawn prawns spawn paun'], ['Soldier', 'soldier soldiers']],
+    pawn: [['Pawn', 'pawn pawns pan pans pon pond ponds porn prawn prawns spawn paun pound pounds pun puns punt pung'], ['Soldier', 'soldier soldiers']],
   },
   ru: {
     knight: [['Конь', 'конь коня конем коню кони кон'], ['Лошадь', 'лошадь лошади лошадью'], ['Лошадка', 'лошадка лошадку лошадкой лошадки'], ['Скакун', 'скакун скакуна скакуном']],
@@ -33,6 +32,33 @@ const PIECE: Record<Lang, Record<Role, [title: string, forms: string][]>> = {
 export interface Named { role: Role; title: string; lang: Lang }
 export const PIECES = new Map<string, Named>();
 for (const lang of ['en', 'ru'] as Lang[]) for (const role of Object.keys(PIECE[lang]) as Role[]) for (const [title, forms] of PIECE[lang][role]) for (const w of words(forms)) PIECES.set(w, { role, title, lang });
+
+const any = (o: Record<string, string>) => words(Object.values(o).join(' ')).join('|');
+const pairs = (o: Record<string, string>) => new Map(Object.entries(o).flatMap(([k, v]) => words(v).map((w) => [w, k] as const)));
+/** A square that the model has written as one everyday word: "pawn to d4" -> "Pawn to default". */
+const RUN = {
+  d4: 'defo defoe default defaults deford defor defore defour deforre differ divor divore', d2: 'dido ditto depot deepo deto dayto ditu', d3: 'defree defrey defresh devri', d5: 'define', c4: 'safer', f3: 'every efri ephraim aifri',
+  f4: 'eiffel effort ahefour ahef4', g3: 'jeffrey jefri jifree drify drifree driefree', g2: 'jetu jeto', e2: 'edewe edwa', e1: 'ivan ayon eyon', e4: 'evil',
+};
+/** What is left of a file's name between the piece and the rank: "pawn day four", "knight sea three". */
+const BLUR = { a: 'lay hay', b: 'by', c: 'sea see say save', d: 'de day die they', e: 'me', g: 'jay je jail drive', h: 'age lage lag laged lagged' };
+const FIVE = 'fine fire file fame';
+const run = pairs(RUN), blur = pairs(BLUR);
+const name = [...PIECES].filter(([w, p]) => p.lang === 'en' && w.length > 1).map(([w]) => w).join('|'), before = `((?:^| )(?:${name}) (?:to |takes |on )?)`;
+const RUNS = new RegExp(`${before}(${any(RUN)})(?= |$)`, 'g'), ALONE = /^(defoe?|default|deford|defour|efri|jefri|jeffrey|drify|drifree|driefree)$/;
+const BLURS = new RegExp(`${before}(${any(BLUR)}) (?=([1-8]|one|two|to|too|three|free|four|for|five|${FIVE.replace(/ /g, '|')}|six|seven|eight)( |$))`, 'g');
+const FIVES = new RegExp(`${before}([a-h] )(${FIVE.replace(/ /g, '|')})(?= |$)`, 'g');
+/** "Knight a free", "queen there free": the model never writes a3 like this, it is f3. For a pawn it may be e3 as well: then only the rank is left, and the game asks. */
+const FREE = /((?:^| )(knight|night|horse|bishop|rook|queen|pawn|pound|pun) (?:to |do )?)(?:as |we |they |is )?(?:a|are|there|air|pair|layer|player|prayer|were|where|play|near) free(?= |$)/g;
+/** English words that the model writes for a move said with an accent or too fast. The everyday ones count only right after the name of a piece. */
+function mend(s: string): string {
+  if (!/[a-z]/.test(s)) return s;
+  return s.replace(/(^| )(?:pon|pun|poun|pol|paw)[td](?:o|u|a)(?= )/g, '$1pawn to').replace(/(^| )(knight|bishop|rook|queen|king)t?[ou](?= )/g, '$1$2 to')
+    .replace(/(^| )point (?=(to )?[a-h] ?[1-8]( |$))/g, '$1pawn ').replace(/(^| )j ?(?=[1-8]( |$))/g, '$1g').replace(/(^| )i ?(?=[1-8]( |$))/g, '$1e')
+    .replace(FREE, (_, a: string, p: string) => (/^p/.test(p) ? ' pawn 3' : `${a}f3`))
+    .replace(ALONE, (w) => run.get(w)!).replace(RUNS, (_, a: string, w: string) => a + run.get(w)!).replace(BLURS, (_, a: string, w: string) => `${a}${w === 'day' && /night $/.test(a) ? 'a' : blur.get(w)!} `)  // "knigh-day three"
+    .replace(FIVES, (_, a: string, f: string) => `${a}${f}5`);
+}
 export const titles = (lang: Lang, role: Role) => PIECE[lang][role].map(([t]) => t);
 
 const table = (o: Record<string, string>, key: (k: string) => number) => new Map(Object.entries(o).flatMap(([k, v]) => words(v).map((w) => [w, key(k)] as const)));

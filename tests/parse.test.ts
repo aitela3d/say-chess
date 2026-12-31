@@ -95,7 +95,9 @@ it('does not trust a lone square in a long phrase', () => {
 });
 
 it.each([['Pawn 24.', 'en', 'e2e4'], ['Pawn 23.', 'en', 'e2e3'], ['Knight 2F3', 'en', 'g1f3']] as [string, 'en' | 'ru', string][])('hears "to" in %s', (t, l, want) => { const h = understand([t, t, t], at(START), l).heard; expect(h.kind === 'move' && uci(h.move)).toBe(want); });
-it.each([['Пешка 4.', 'ru'], ['Soldier 4.', 'en'], ['Soldier 4.', 'ru'], ['Конь 3.', 'ru']] as [string, 'en' | 'ru'][])('asks when the letter is lost: %s', (t, l) => { expect(understand([t, t, t], at(START), l).heard.kind).toBe('choice'); });
+it.each([['Pawn to default.', 'd2d4'], ['Pawn to defo.', 'd2d4'], ['Pound to defo.', 'd2d4'], ['Pound to default...', 'd2d4'], ['Defo.', 'd2d4'], ['Default.', 'd2d4'], ['Ponto de Four.', 'd2d4'], ['Punto J4.', 'g2g4'], ['Point d4.', 'd2d4'], ['Pawn day four.', 'd2d4'], ['Pawn safer.', 'c2c4'], ['Knight every.', 'g1f3'], ['Drify.', 'g2g3'], ['Pawn drive free.', 'g2g3'], ['Knight day three.', 'b1a3'], ['Knight to a free.', 'g1f3'], ['Knight we are free.', 'g1f3'], ['Knight sea free.', 'b1c3']])('hears a square in %s', (t, want) => { const h = understand([t, t, t], at(START), 'en'); expect(h.heard.kind === 'move' && uci(h.heard.move)).toBe(want); expect(h.sure).toBe(true); });
+it.each(['It is off by default.', 'The default is fine.', 'I use it every day.', 'I do not differ.', 'That was a good point.', 'Safer to wait.', 'Ivan is here.', 'Ditto.', 'Every one of them.', 'He lost a pound.', 'Jeffrey plays well.'])('leaves talk alone: %s', (t) => { expect(understand([t, t, t], at(START), 'en').heard.kind).toBe('none'); });
+it.each([['Pawn to a free.', 'en'], ['Пешка 4.', 'ru'], ['Soldier 4.', 'en'], ['Soldier 4.', 'ru'], ['Конь 3.', 'ru']] as [string, 'en' | 'ru'][])('asks when the letter is lost: %s', (t, l) => { expect(understand([t, t, t], at(START), l).heard.kind).toBe('choice'); });
 
 describe('one reading out of four', () => {
   const kind = (r: string[], noise: number) => understand(r, at(START), 'en', false, noise).heard.kind;
