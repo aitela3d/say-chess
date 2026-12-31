@@ -4,8 +4,8 @@ import type { Chess } from 'chessops/chess';
 import type { Role } from 'chessops/types';
 import { makeSquare, squareFile, squareRank } from 'chessops/util';
 import { legalMoves, parseSpeech, uci, unfinished, type Heard, type Legal } from './parse.ts';
+import { CAPTURE, clean, FILES, FILLER, FOREIGN, ORDERS, PIECES, RANKS, SPELT, titles, WEAK, type Command, type Lang } from './words.ts';
 
-type Lang = 'en' | 'ru';
 // Sounds, one letter each: vowels i e a o u; T/D "th", S "sh", Z "zh", C "ch", J "j" as in "jam", the rest as written.
 const VOWELS = 'ieaou';
 const NEAR: [string, number][] = [
@@ -76,16 +76,33 @@ export function sounds(text: string, lang: Lang): string {
   return single(w.map(lang === 'en' ? english : russian).join('').replace(/N/g, 'n'));
 }
 
-const NAMES: Record<Lang, { role: Record<Role, string[]>; file: string[][]; rank: string[][]; takes: string[]; to: string[]; k: string[]; q: string[]; promo: Partial<Record<Role, string>> }> = {
+/** The usual words instead of the ones said, without words that only surround a move: "move my night to f3" -> "knight to f3". */
+function usual(text: string, lang: Lang): string {
+  const w = clean(text).match(/\p{L}+|\d+/gu) ?? [];
+  if (!w.some((x, i) => PIECES.has(x) || CAPTURE.has(x) || ((FILES.has(x) || WEAK.has(x)) && RANKS.has(w[i + 1] ?? '')) || (FILLER.has(x) && RANKS.has(w[i + 1] ?? '')))) return text;
+  return w.flatMap((x, i) => {
+    const piece = PIECES.get(x), rank = RANKS.has(w[i + 1] ?? '');
+    if (piece) return x.length === 1 && rank ? [x] : [piece.lang === lang ? piece.title : titles(lang, piece.role)[0]!];
+    if (CAPTURE.has(x)) return [lang === 'en' ? 'takes' : 'бьёт'];
+    if (rank && WEAK.has(x) && (x.length > 3 || SPELT.has(x))) return ['abcdefgh'[WEAK.get(x)!]!];
+    return FILLER.has(x) && !(rank && x.length < 4) ? [] : [x];  // "at three" may be "f three"
+  }).join(' ') || text;
+}
+
+const said = (lang: Lang): Record<Role, string[]> => {
+  const all = (role: Role) => titles(lang, role).map((t) => sounds(t, lang));
+  return { knight: all('knight'), bishop: all('bishop'), rook: all('rook'), queen: all('queen'), king: all('king'), pawn: ['', ...all('pawn')] };
+};
+const NAMES: Record<Lang, { role: Record<Role, string[]>; file: string[][]; rank: string[][]; takes: string[]; to: string[]; k: string[]; q: string[] }> = {
   en: {
-    role: { knight: ['najt'], bishop: ['biSop'], rook: ['ruk'], queen: ['kwin'], king: ['kin'], pawn: ['', 'pon'] },
-    file: [['ej'], ['bi'], ['si'], ['di'], ['i'], ['ef'], ['Ji'], ['ejC']], rank: EN_DIGITS.slice(1, 9).map((r) => (r === 'for' ? ['for', 'fo'] : [r])), takes: ['tejks'], to: ['', 'tu'],
-    k: ['kasl', 'kasls', 'kaslkinsajd', 'kaslskinsajd', 'kinsajdkasl', 'Sortkasl', 'kaslSort'], q: ['kaslkwinsajd', 'kaslskwinsajd', 'kwinsajdkasl', 'lonkasl', 'kasllon'], promo: { queen: 'kwin', knight: 'najt', rook: 'ruk', bishop: 'biSop' },
+    role: said('en'),
+    file: [['ej', 'alfa'], ['bi', 'bravo'], ['si', 'Carli'], ['di', 'delta'], ['i', 'eko'], ['ef', 'fokstrot'], ['Ji', 'golf'], ['ejC', 'hotel']], rank: EN_DIGITS.slice(1, 9).map((r) => (r === 'for' ? ['for', 'fo'] : [r])), takes: ['tejks', 'its', 'kapCers'], to: ['', 'tu'],
+    k: ['kasl', 'kasls', 'kaslin', 'kaslkinsajd', 'kaslskinsajd', 'kinsajdkasl', 'Sortkasl', 'kaslSort'], q: ['kaslkwinsajd', 'kaslskwinsajd', 'kwinsajdkasl', 'lonkasl', 'kasllon'],
   },
   ru: {
-    role: { knight: ['kon'], bishop: ['slon'], rook: ['lada', 'tura'], queen: ['ferz'], king: ['karol'], pawn: ['', 'peSka'] },
-    file: [['a'], ['be'], ['tse', 'si'], ['de'], ['e'], ['ef'], ['Ze', 'ge'], ['aS', 'ha']], rank: RU_DIGITS.slice(1, 9).map((r) => (r === 'Cetire' ? ['Cetire', 'Citiri', 'Stiri'] : [r])), takes: ['bot', 'berot'], to: [''],
-    k: ['rakirafka', 'karotkajarakirafka', 'rakirafkakarotkaja', 'rakirafkafkarotkuju'], q: ['dlinajarakirafka', 'rakirafkadlinaja', 'rakirafkavdlinuju'], promo: { queen: 'ferz', knight: 'kon', rook: 'lada', bishop: 'slon' },
+    role: said('ru'),
+    file: [['a', 'alfa'], ['be', 'bravo'], ['tse', 'si', 'Carli'], ['de', 'delta'], ['e', 'eho'], ['ef', 'fokstrot'], ['Ze', 'ge', 'golf'], ['aS', 'ha', 'otel']], rank: RU_DIGITS.slice(1, 9).map((r) => (r === 'Cetire' ? ['Cetire', 'Citiri', 'Stiri'] : [r])), takes: ['bot', 'berot', 'est', 'rubit', 'sedaet', 'zabiraet'], to: [''],
+    k: ['rakirafka', 'karotkajarakirafka', 'rakirafkakarotkaja', 'rakirafkafkarotkuju', 'rakirujus'], q: ['dlinajarakirafka', 'rakirafkadlinaja', 'rakirafkavdlinuju'],
   },
 };
 
@@ -94,7 +111,7 @@ function spoken(m: Legal, lang: Lang): string[] {
   const n = NAMES[lang];
   if (m.castle) return n[m.castle];
   const square = (s: number) => n.file[squareFile(s)]!.flatMap((f) => n.rank[squareRank(s)]!.map((r) => f + r));
-  const promo = m.move.promotion ? [n.promo[m.move.promotion]!, ...(m.move.promotion === 'queen' ? [''] : [])] : [''];
+  const promo = m.move.promotion ? [...n.role[m.move.promotion], ...(m.move.promotion === 'queen' ? [''] : [])] : [''];
   const lands = square(m.land).flatMap((l) => promo.map((p) => l + p));
   const heads: string[] = [];
   for (const role of n.role[m.role]) {
@@ -103,21 +120,64 @@ function spoken(m: Legal, lang: Lang): string[] {
     if (m.captured) heads.push(...n.takes.map((x) => role + x));
   }
   if (m.role === 'pawn' && m.captured) for (const f of n.file[squareFile(m.move.from)]!) heads.push(f, ...n.takes.map((x) => f + x));
+  const from = n.file[squareFile(m.move.from)]![0]! + n.rank[squareRank(m.move.from)]![0]!;
+  if (!m.captured) heads.push(...n.role[m.role].slice(0, 2).flatMap((role) => n.to.map((to) => role + from + to)));
   if (m.role === 'pawn' && !m.captured) heads.push(...square(m.move.from).flatMap((s) => n.to.map((to) => s + to)));
-  return heads.flatMap((h) => lands.map((l) => single(h + l)));
+  const ways = heads.flatMap((h) => lands.map((l) => single(h + l)));
+  // "knight takes pawn": no square at all
+  if (m.captured) for (const role of n.role[m.role]) if (role) for (const x of n.takes) for (const v of n.role[m.captured]) if (v) ways.push(single(role + x + v));
+  return ways;
+}
+
+/** All the ways to say all the moves, as one tree: beginnings that many of them share are compared once. */
+interface Twig { next: Map<string, Twig>; ends: number[] }
+let tree: { key: string; moves: Legal[]; root: Twig } | undefined;
+function grow(pos: Chess, lang: Lang) {
+  const moves = legalMoves(pos), key = lang + moves.map((m) => uci(m) + m.role[0] + (m.captured ?? '') + (m.move.promotion ?? '')).join();
+  if (tree?.key === key) return tree;
+  const root: Twig = { next: new Map(), ends: [] };
+  moves.forEach((m, i) => { for (const way of new Set(spoken(m, lang))) {
+    let at = root;
+    for (const c of way) { let to = at.next.get(c); if (!to) at.next.set(c, to = { next: new Map(), ends: [] }); at = to; }
+    at.ends.push(i);
+  } });
+  return tree = { key, moves, root };
+}
+/** How unlike each move sounds to `said`: unlike() for the whole tree at once. */
+function costs(said: string, { moves, root }: { moves: Legal[]; root: Twig }): number[] {
+  const best = moves.map(() => 1), gaps = [...said].map(gap), row = [0];
+  for (const g of gaps) row.push(row[row.length - 1]! + g);
+  const total = row[row.length - 1]!;
+  const walk = (at: Twig, prev: number[], own: number) => {
+    if (at.ends.length) { const c = Math.min(1, prev[said.length]! / Math.max(own, total)); for (const i of at.ends) if (c < best[i]!) best[i] = c; }
+    for (const [x, to] of at.next) {
+      const g = gap(x), next = [prev[0]! + g];
+      for (let j = 1; j <= said.length; j++) next[j] = Math.min(next[j - 1]! + gaps[j - 1]!, prev[j]! + g, prev[j - 1]! + sub(x, said[j - 1]!));
+      walk(to, next, own + g);
+    }
+  };
+  walk(root, row, 0);
+  return best;
 }
 
 /** Every legal move with how unlike it sounds to what was heard, best first. The first reading counts twice. */
 export function match(readings: string[], pos: Chess, lang: Lang): { move: Legal; cost: number }[] {
-  const said = readings.map((r) => sounds(r, lang)), weight: number[] = said.map((s, i) => (s.length < 2 ? 0 : i ? 1 : 2)), total = weight.reduce((a, b) => a + b, 0);
+  const said = readings.map((r) => sounds(usual(r, lang), lang)), weight: number[] = said.map((s, i) => (s.length < 2 ? 0 : i ? 1 : 2)), total = weight.reduce((a, b) => a + b, 0);
   if (!total) return [];
-  return legalMoves(pos).map((move) => {
-    const ways = spoken(move, lang);
-    return { move, cost: said.reduce((sum, s, i) => sum + (weight[i] ? weight[i]! * Math.min(...ways.map((w) => unlike(s, w))) : 0), 0) / total };
-  }).sort((a, b) => a.cost - b.cost);
+  const all = grow(pos, lang), each = said.map((s, i) => (weight[i] ? costs(s, all) : null));
+  return all.moves.map((move, k) => ({ move, cost: each.reduce((sum, c, i) => sum + (c ? weight[i]! * c[k]! : 0), 0) / total })).sort((a, b) => a.cost - b.cost);
 }
 
-export const LIMITS = { sure: .12, play: .28, lead: .08, ask: .4, near: .1, vote: .15 };
+const orders = (lang: Lang) => [...ORDERS[lang].map(([w, name]) => ({ name, way: sounds(w, lang), foreign: false })), ...FOREIGN[lang].map(([w, name]) => ({ name, way: sounds(w, lang === 'en' ? 'ru' : 'en'), foreign: true }))];
+const ALL = { en: orders('en'), ru: orders('ru') };
+/** The command that sounds most like what was heard. */
+export function order(readings: string[], lang: Lang): { name: Command; cost: number; foreign: boolean } {
+  const said = readings.map((r) => sounds(r, lang)).filter((s) => s.length > 4);
+  if (!said.length) return { name: 'no', cost: 1, foreign: false };
+  return ALL[lang].map((o) => ({ ...o, cost: said.reduce((sum, s) => sum + unlike(s, o.way), 0) / said.length })).reduce((a, b) => (b.cost < a.cost ? b : a));
+}
+
+export const LIMITS = { sure: .12, play: .28, lead: .08, ask: .4, near: .1, vote: .15, doubt: .25, order: .3, foreign: .42, fresh: .25 };
 
 /**
  * What the player said, from one or more readings of the same phrase. `sure` means that no more readings are needed,
@@ -137,7 +197,8 @@ export function understand(readings: string[], pos: Chess, lang: Lang, asking = 
   const other = parsed.find((p) => p.kind === 'command' || p.kind === 'pick');
   if (other && parsed.every((p) => p.kind !== 'move')) return { heard: other, sure: true };
 
-  const ranked = match(readings, pos, lang), top = ranked[0];
+  const ranked = match(readings, pos, lang), top = ranked[0], o = order(readings, lang);
+  if (parsed.every((p) => p.kind !== 'move') && o.cost <= (o.foreign ? LIMITS.foreign : o.name === 'new' ? LIMITS.fresh : LIMITS.order) && o.cost < (top?.cost ?? 1)) return { heard: { kind: 'command', name: o.name }, sure: false };
   if (!top) return { heard: { kind: 'none' }, sure: false };
   if (first.kind === 'move' && uci(first.move) === uci(top.move) && top.cost <= LIMITS.sure) return { heard: first, sure: true };
   if (first.kind === 'choice' && !first.guess && first.moves.some((m) => uci(m) === uci(top.move)) && top.cost <= LIMITS.sure) return { heard: first, sure: true };
@@ -150,24 +211,36 @@ export function understand(readings: string[], pos: Chess, lang: Lang, asking = 
   // "queen h5" when the queen cannot go there: never play something else instead
   const wait = (halves + readings.filter(unfinished).length) * 2 > total;
   const clear = parsed.filter((p) => p.kind === 'illegal' || (p.kind === 'choice' && p.guess)).length, impossible = clear * 2 > parsed.length;
-  if (!impossible && best.score <= LIMITS.play && (!rival || rival.score - best.score >= LIMITS.lead)) return { heard: { kind: 'move', move: best.move }, sure: false, wait };
-  if (best.score <= LIMITS.ask) {
+  if (!impossible && best.score <= LIMITS.play && (!rival || rival.score - best.score >= (best.score <= .04 ? .04 : LIMITS.lead))) return { heard: { kind: 'move', move: best.move }, sure: false, wait };
+  if (best.score <= (impossible ? LIMITS.doubt : LIMITS.ask)) {
     const seen = new Set<string>(), moves = scored.filter((m) => m.score <= best.score + LIMITS.near && !seen.has(uci(m.move)) && seen.add(uci(m.move))).slice(0, 3).map((m) => m.move);
     return { heard: { kind: 'choice', moves, guess: true }, sure: false, wait };
   }
   return { heard: impossible ? { kind: 'illegal' } : { kind: 'none', more: halves > 0 || readings.some(unfinished) }, sure: false };
 }
 
-const TITLE: Record<Lang, Record<Role, string> & { k: string; q: string; takes: string }> = {
-  en: { pawn: '', knight: 'Knight', bishop: 'Bishop', rook: 'Rook', queen: 'Queen', king: 'King', k: 'Castle kingside', q: 'Castle queenside', takes: 'takes' },
-  ru: { pawn: '', knight: 'Конь', bishop: 'Слон', rook: 'Ладья', queen: 'Ферзь', king: 'Король', k: 'Короткая рокировка', q: 'Длинная рокировка', takes: 'бьёт' },
+const TITLE: Record<Lang, { k: string; q: string; takes: string }> = {
+  en: { k: 'Castle kingside', q: 'Castle queenside', takes: 'takes' },
+  ru: { k: 'Короткая рокировка', q: 'Длинная рокировка', takes: 'бьёт' },
 };
-/** The words as a chess player would write them: "Night F3." is shown as "Knight f3". */
+/** The words as a chess player would write them: "Night F3." is shown as "Knight f3", "Pan" as "Pawn", «дамой на дэ 4» as «Дама d4». */
 export function tidy(text: string, pos: Chess, lang: Lang): string {
-  const p = parseSpeech(text, pos), n = TITLE[lang];
+  const p = parseSpeech(text, pos), n = TITLE[lang], w = clean(text).match(/\p{L}+|\d+/gu) ?? [];
   if (p.kind === 'move') {
-    const m = p.move, side = m.role === 'pawn' && m.captured ? 'abcdefgh'[squareFile(m.move.from)]! : '';
-    return m.castle ? n[m.castle] : [n[m.role] || side, m.captured ? n.takes : '', makeSquare(m.land)].filter(Boolean).join(' ');
+    const m = p.move, own = w.map((x) => (x.length > 1 && x !== 'castle' ? PIECES.get(x) : undefined)).find((x) => x?.role === m.role)?.title;
+    const name = own ?? (m.role === 'pawn' ? (m.captured ? 'abcdefgh'[squareFile(m.move.from)]! : '') : titles(lang, m.role)[0]!);
+    return m.castle ? n[m.castle] : [name, m.captured ? n.takes : '', makeSquare(m.land)].filter(Boolean).join(' ');
   }
-  return lang === 'en' ? text.replace(/\bk?nights?\b/gi, 'Knight') : text;
+  // squares first, then the names of the pieces
+  let out = text.replace(/(\p{L}+)[ ,.-]*(\p{L}+|\d)(?![\p{L}\d])/gu, (all, a: string, b: string) => {
+    const f = FILES.get(clean(a)), r = RANKS.get(clean(b));
+    return f !== undefined && r !== undefined ? 'abcdefgh'[f]! + (r + 1) : all;
+  });
+  let first = true;
+  out = out.replace(/\p{L}+/gu, (x) => {
+    const piece = x.length > 1 && !/^castle/i.test(x) ? PIECES.get(clean(x)) : undefined, start = first;
+    first = false;
+    return piece ? (start || piece.lang === 'en' ? piece.title : piece.title.toLowerCase()) : x;
+  });
+  return out;
 }

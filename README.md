@@ -12,13 +12,28 @@ Speech is recognised on your own device by [TinyASR](https://github.com/dkaraush
 - Works as a web page and as a Telegram Mini App. Moves by hand work too.
 - The app plays only legal moves. If a phrase fits two moves, or was not heard clearly, it asks.
 
+## What you can say
+| | English | Russian |
+|---|---|---|
+| Moves | “e4”, “e2 to e4”, “knight f3”, “move my knight to f3”, “knight takes pawn”, “a8 queen” | «е четыре», «е два е четыре», «конь эф три», «хожу конём на эф три», «конь бьёт пешку», «а восемь ферзь» |
+| Other names | horse, tower, castle, lady, soldier | лошадь, офицер, тура, башня, дама, дамка, королева, солдат |
+| Castling | “castle kingside”, “castle long”, “short castle” | «короткая рокировка», «рокировка в длинную сторону» |
+| Letters that sound alike | “knight foxtrot three”, “bravo four” | «конь фокстрот три», «браво четыре» |
+| Take back | “undo”, “take that back” | «верни ход», «отмена», «я передумал» |
+| New game | “new game”, “play again” | «новая игра», «давай заново» |
+| Language | “change language”, “switch to Russian” | «смени язык», «поставь английский» |
+| Level | “hard mode”, “make it easier” | «сложный уровень», «сделай полегче» |
+| Board | “change the board”, “blue board”, “flip the board” | «смени доску», «деревянная доска», «переверни доску» |
+
+All the words are in `src/words.ts`.
+
 ## How a phrase becomes a move
 A general speech model finds “e4” hard: it is half a second long and sounds like “he fought”. So the app helps it.
 
 1. While you speak, TinyASR's streaming session shows the words. The model also tells when you have finished, even in a noisy room (`src/asr.worker.ts`).
-2. A full-context pass then reads the phrase. It gets hint words (TinyASR's own context biasing: knight, bishop, castle…) and hears your previous move right before the new one, so it already knows your voice and the subject. That recording stays in memory and is replaced as you play.
+2. A full-context pass then reads the phrase. It gets hint words (TinyASR's own context biasing: knight, horse, bishop, castle…) and hears your previous move right before the new one, so it already knows your voice and the subject. That recording stays in memory and is replaced as you play.
 3. If the result is not clear, the phrase is read twice more in slightly different ways.
-4. `src/match.ts` compares all readings with the moves that are legal now, by how they sound. A clear match is played, a doubtful one is asked about, and ordinary talk is left alone. `npm test` checks it.
+4. `src/match.ts` compares all readings with the moves that are legal now, by how they sound. A clear match is played, a doubtful one is asked about, and ordinary talk is left alone. Commands are found the same way, even when they are said in the other language. `npm test` checks it.
 
 ## Run it
 ```bash

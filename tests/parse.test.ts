@@ -55,6 +55,32 @@ describe('commands', () => {
   it.each([['Назад.', '/undo'], ['Take back.', '/undo'], ['Новая игра!', '/new'], ['Да.', '/yes'], ['Yes', '/yes'], ['Нет', '/no'], ['Второй', '#1'], ['One.', '#0']])('%s', (t, want) => expect(say(t)).toBe(want));
 });
 
+describe('every name of a piece', () => {
+  const ROOKS = '4k3/8/8/8/8/2p5/4B3/R3K1N1 w Q - 0 1', TAKE = 'rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3', QUEEN = '4k3/8/8/8/8/8/8/3QK3 w - - 0 1';
+  it.each([
+    ['Лошадь эф три', START, 'g1f3'], ['Лошадью на f3', START, 'g1f3'], ['Лошадка С3', START, 'b1c3'], ['Хожу конём на F3', START, 'g1f3'], ['Поставь коня на С3', START, 'b1c3'], ['Конь HF3', START, 'g1f3'], ['Пешечка Д4', START, 'd2d4'], ['Солдат е4', START, 'e2e4'],
+    ['Тура д1', ROOKS, 'a1d1'], ['Турой на d1', ROOKS, 'a1d1'], ['Башня д1', ROOKS, 'a1d1'], ['Офицер д3', ROOKS, 'e2d3'], ['Дама d4', QUEEN, 'd1d4'], ['Дамка Д4', QUEEN, 'd1d4'], ['Королевой на d4', QUEEN, 'd1d4'], ['Ферзём на d4', QUEEN, 'd1d4'],
+    ['Лошадь ест пешку', TAKE, 'f3e5'], ['Конь съедает пешку', TAKE, 'f3e5'], ['Конь рубит е5', TAKE, 'f3e5'], ['a8 дама', PROMO, 'a7a8'], ['а8 лошадь', PROMO, 'a7a8=knight'],
+    ['Horse to f3', START, 'g1f3'], ['Knight 2F3', START, 'g1f3'], ['Move my knight to f3', START, 'g1f3'], ['Knight foxtrot three', START, 'g1f3'], ['Knight Charlie 3', START, 'b1c3'], ['Echo four', START, 'e2e4'], ['Bravo 3', START, 'b2b3'], ['Soldier e4', START, 'e2e4'], ['Pan to e4', START, 'e2e4'], ['Pond E4', START, 'e2e4'],
+    ['Tower d1', ROOKS, 'a1d1'], ['Castle to d1', ROOKS, 'a1d1'], ['Rock d1', ROOKS, 'a1d1'], ['Lady d4', QUEEN, 'd1d4'], ['Horse takes pawn', TAKE, 'f3e5'], ['Knight captures e5', TAKE, 'f3e5'], ['Knight eats the pawn', TAKE, 'f3e5'],
+    ['Castle short', CASTLES, 'e1g1'], ['Short castle', CASTLES, 'e1g1'], ['Castle on the king side', CASTLES, 'e1g1'], ['Castle g1', CASTLES, 'e1g1,h1g1'], ['Castle long', CASTLES, 'e1c1'], ['Castling', CASTLES, 'e1c1,e1g1'],
+    ['Рокировка в короткую сторону', CASTLES, 'e1g1'], ['Рокировка на ферзевый фланг', CASTLES, 'e1c1'], ['Рокируюсь', CASTLES, 'e1c1,e1g1'], ['Маленькая рокировка', CASTLES, 'e1g1'],
+  ])('%s', (text, fen, want) => expect(say(text, fen)).toBe(want));
+});
+
+describe('commands in many words', () => {
+  it.each([
+    ['Смени язык', '/lang'], ['Поменяй язык', '/lang'], ['Другой язык', '/lang'], ['Поставь английский язык', '/lang-en'], ['Выбери английский', '/lang-en'], ['Переключись на английский', '/lang-en'], ['Давай на английском', '/lang-en'], ['Говори по-английски', '/lang-en'], ['С английского на русский', '/lang-ru'], ['Русский', '/lang-ru'],
+    ['Change language', '/lang'], ['Switch to Russian.', '/lang-ru'], ['Set the language to English', '/lang-en'], ['Russian, please.', '/lang-ru'], ['Speak English', '/lang-en'],
+    ['Отмени ход', '/undo'], ['Верни последний ход', '/undo'], ['Верни ход назад', '/undo'], ['Я передумал', '/undo'], ['Undo that', '/undo'], ['Take that move back', '/undo'], ['Go back one move', '/undo'],
+    ['Давай заново', '/new'], ['Начни сначала', '/new'], ['Сыграем ещё раз', '/new'], ['Новую партию', '/new'], ['Start a new game', '/new'], ['Play again', '/new'], ['Another game', '/new'],
+    ['Поставь сложный уровень', '/hard'], ['Лёгкий уровень', '/easy'], ['Hard mode', '/hard'], ['Set difficulty too easy', '/easy'], ['Make it harder', '/harder'],
+    ['Смени доску', '/board'], ['Деревянная доска', '/board-wood'], ['Верни зелёную доску', '/board-sage'], ['Blue board', '/board-blue'], ['Change the board', '/board'], ['Поверни доску', '/flip'], ['Turn the board around', '/flip'],
+    ['Второй вариант', '#1'], ['The first one', '#0'], ['Номер три', '#2'], ['Отмена', '/no'], ['Okay', '/yes'],
+  ])('%s', (text, want) => expect(say(text)).toBe(want));
+  it.each(['Сначала', 'Ещё раз', 'Сложно', 'Easy', 'Hard', 'Do you speak English?', 'What language is this?', 'Какой красивый язык', 'One more game after this', 'Ещё одна партия после этой', 'Good game', 'Красивая доска', 'I love this board', 'Это была ошибка', 'Вид'])('is not a command: %s', (text) => { const h = parseSpeech(text, at(START)); expect(h.kind).not.toBe('command'); });
+});
+
 describe('what it sounds like', () => {
   const told = (readings: string[], lang: 'en' | 'ru' = 'en', fen = START) => { const h = understand(readings, at(fen), lang).heard; return h.kind === 'move' ? uci(h.move) : h.kind === 'choice' ? '?' + h.moves.map(uci).join(',') : h.kind === 'none' && h.more ? 'half' : h.kind; };
   it.each([
@@ -66,5 +92,7 @@ describe('what it sounds like', () => {
   ])('ru %s', (r, want) => expect(told(r, 'ru')).toBe(want));
   it.each(['Let me think.', 'Okay.', 'Oh no.', 'Hello, how are you?', 'What should I play here?', 'Really?', 'Thank you.', 'She said she would be there.', 'Wow.'])('leaves talk alone: %s', (s) => expect(told([s, s, s])).toBe('none'));
   it.each(['Дай подумать.', 'Ладно.', 'Так.', 'Ой, нет.', 'Очень круто.', 'Спасибо.', 'Привет, как дела?', 'Ого!'])('leaves talk alone: %s', (s) => expect(told([s, s, s], 'ru')).toBe('none'));
-  it.each([['Night F3...', 'en', 'Knight f3'], ['Night', 'en', 'Knight'], ['Before.', 'en', 'b4'], ['Конь эф три', 'ru', 'Конь f3'], ['Hello', 'en', 'Hello']] as const)('shows %s as %s: %s', (s, lang, want) => expect(tidy(s, at(START), lang)).toBe(want));
+  it.each([[['Смыны язык.', 'Смены язык.'], 'ru', 'lang'], [['Вырны последний ход.'], 'ru', 'undo'], [['Нашли сначала.'], 'ru', 'new'], [['Pray again.', 'Clay again.'], 'en', 'new'], [['Undo my last mood.'], 'en', 'undo'], [['Smile Yazek Narutski.'], 'en', 'lang-ru'], [['Smini is ignoruski.'], 'en', 'lang-ru'], [['Russik Yusuk.'], 'en', 'lang-ru'], [['Спик English.'], 'ru', 'lang-en']] as [string[], 'en' | 'ru', string][])('hears the command in %s', (r, lang, want) => { const h = understand(r, at(START), lang).heard; expect(h.kind === 'command' && h.name).toBe(want); });
+  it('does not take a named piece for a pawn', () => { expect(told(['Force to F3.', 'Forced to F3.', 'Force to F3.'])).toBe('g1f3'); expect(told(['Дама d4.', 'Дама d4.', 'Дама d4.'], 'ru')).toBe('illegal'); });
+  it.each([['Night F3...', 'en', 'Knight f3'], ['Pan', 'en', 'Pawn'], ['Porn to E4', 'en', 'Pawn e4'], ['Rock', 'en', 'Rook'], ['Horse f3', 'en', 'Horse f3'], ['Дамой на', 'ru', 'Дама на'], ['Лошадь эф три', 'ru', 'Лошадь f3'], ['Е2, ей', 'ru', 'e2, ей'], ['Night takes', 'en', 'Knight takes'], ['Night', 'en', 'Knight'], ['Before.', 'en', 'b4'], ['Конь эф три', 'ru', 'Конь f3'], ['Hello', 'en', 'Hello']] as const)('shows %s as %s: %s', (s, lang, want) => expect(tidy(s, at(START), lang)).toBe(want));
 });

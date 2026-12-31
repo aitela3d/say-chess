@@ -13,8 +13,9 @@ import { Engine, type Level } from './engine';
 import { playSound, wakeSound } from './sound';
 import { tidy, understand } from './match';
 import { legalMoves, type Heard, type Legal } from './parse';
-import { TEXT, type Lang } from './text';
+import { TEXT } from './text';
 import { modelIsHere, Voice } from './voice';
+import type { Board, Lang } from './words';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 interface TelegramApp { ready(): void; expand(): void; setHeaderColor?(c: string): void; setBackgroundColor?(c: string): void; disableVerticalSwipes?(): void; isVersionAtLeast?(v: string): boolean; HapticFeedback?: { impactOccurred(s: string): void; notificationOccurred(s: string): void }; initDataUnsafe?: { user?: { language_code?: string } } }
@@ -26,6 +27,8 @@ const load = (k: string) => { try { return localStorage.getItem('say-chess-' + k
 
 let lang: Lang = (load('lang') as Lang) ?? (/^(ru|uk|be|kk)/.test(navigator.language) ? 'ru' : 'en');
 let level: Level = (load('level') as Level) ?? 'easy';
+const BOARDS: Board[] = ['sage', 'wood', 'blue', 'gray'], LEVELS: Level[] = ['easy', 'medium', 'hard'];
+let board: Board = BOARDS.find((b) => b === load('board')) ?? 'sage';
 let t = TEXT[lang];
 let pos = Chess.default();
 let plies: Ply[] = [];
@@ -89,6 +92,12 @@ function act(h: Exclude<Heard, { kind: 'none' }>, text: string) {
     if (h.name === 'undo') return undo();
     if (h.name === 'new') return newGame();
     if (h.name === 'flip') { ground.toggleOrientation(); return render(); }
+    if (h.name === 'lang' || h.name === 'lang-en' || h.name === 'lang-ru') { choices = []; setLang(h.name === 'lang-en' ? 'en' : h.name === 'lang-ru' ? 'ru' : lang === 'en' ? 'ru' : 'en'); return say('', t.inLang); }
+    if (h.name === 'board' || h.name.startsWith('board-')) { setBoard(BOARDS.find((b) => h.name === 'board-' + b)); return say('', over || (myTurn() ? t.your : t.think)); }
+    if (h.name === 'easier' || h.name === 'harder' || LEVELS.includes(h.name as Level)) {
+      setLevel(h.name === 'easier' || h.name === 'harder' ? LEVELS[Math.max(0, Math.min(2, LEVELS.indexOf(level) + (h.name === 'harder' ? 1 : -1)))]! : h.name as Level);
+      return say(t[level], over || (myTurn() ? t.your : t.think));
+    }
     if (h.name === 'yes' && choices.length === 1) return play(choices[0]!, true);
     if (h.name === 'yes' && choices.length) return say(heard, t.which);
     if (h.name === 'no' && asking) choices = [];
@@ -196,7 +205,7 @@ function words() {
   t = TEXT[lang]; document.documentElement.lang = lang; voice.lang = lang;
   for (const b of $('level').querySelectorAll('button')) { b.textContent = t[b.dataset.v as Level]; b.setAttribute('aria-pressed', String(b.dataset.v === level)); }
   for (const b of $('lang').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === lang));
-  $('undo').setAttribute('aria-label', t.undo); $('undo').title = t.undo; $('new').setAttribute('aria-label', t.fresh); $('new').title = t.fresh;
+  $('undo').setAttribute('aria-label', t.undo); $('undo').title = t.undo; $('new').setAttribute('aria-label', t.fresh); $('new').title = t.fresh; $('skin').setAttribute('aria-label', t.board); $('skin').title = t.board;
   if (!plies.length) say(t.hello, t.try); else say('', over || t.your);
   if (voice.state === 'listening') voice.listen();
 }
@@ -207,13 +216,19 @@ $('mic').onclick = async () => {
   try { if (voice.state === 'off') { await voice.load(); haveModel = true; if (!navigator.userActivation?.isActive) return render(); } await voice.start(); } catch { /* shown by onError */ }
 };
 $('undo').onclick = undo; $('new').onclick = newGame;
-$('lang').onclick = (e) => { const v = (e.target as HTMLElement).dataset.v as Lang; if (v) { lang = v; save('lang', v); words(); } };
-$('level').onclick = (e) => { const v = (e.target as HTMLElement).dataset.v as Level; if (v) { level = v; save('level', v); words(); } };
+function setLang(v: Lang) { lang = v; save('lang', v); words(); }
+function setLevel(v: Level) { level = v; save('level', v); words(); }
+/** Without a name: the next one. */
+function setBoard(v: Board = BOARDS[(BOARDS.indexOf(board) + 1) % BOARDS.length]!) { board = v; save('board', v); document.documentElement.dataset.board = v; }
+$('lang').onclick = (e) => { const v = (e.target as HTMLElement).dataset.v as Lang; if (v) setLang(v); };
+$('level').onclick = (e) => { const v = (e.target as HTMLElement).dataset.v as Level; if (v) setLevel(v); };
+$('skin').onclick = () => setBoard();
 for (const e of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(e, wakeSound, { capture: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) voice.stop(); });
 window.addEventListener('resize', () => ground.redrawAll());
 window.addEventListener('keydown', (e) => { if (e.code === 'Space' && !(e.target as HTMLElement).closest('button')) { e.preventDefault(); $('mic').click(); } });
 
+setBoard(board);
 words();
 void modelIsHere().then((yes) => { haveModel = yes; label(); if (yes) void voice.load().catch(() => {}); });
 

@@ -3,6 +3,7 @@
 import type { Chess } from 'chessops/chess';
 import type { NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, parseSquare, squareFile, squareRank } from 'chessops/util';
+import { CAPTURE, CASTLE, clean, command, FILES, FILLER, LONG, picked, PIECES, RANKS, SHORT, WEAK, type Command } from './words.ts';
 
 export interface Legal {
   move: NormalMove;
@@ -21,7 +22,6 @@ export type Heard =
   | { kind: 'pick'; index: number }
   /** `more`: only half of a move so far ("knight", "e2") */
   | { kind: 'none'; more?: boolean };
-export type Command = 'undo' | 'new' | 'yes' | 'no' | 'flip';
 
 export function legalMoves(pos: Chess): Legal[] {
   const out: Legal[] = [];
@@ -44,45 +44,6 @@ export function legalMoves(pos: Chess): Legal[] {
   }
   return out;
 }
-
-const words = (s: string) => s.split(' ');
-const table = <T extends string | number>(o: Record<string, string>, key: (k: string) => T) =>
-  new Map(Object.entries(o).flatMap(([k, v]) => words(v).map((w) => [w, key(k)] as const)));
-
-const PIECES = table<Role>({
-  knight: 'конь коня конем кони кон коню knight knights night nights horse n',
-  bishop: 'слон слона слоном слону bishop bishops',
-  rook: 'ладья ладью ладьей ладьи ладьё ладя тура rook rooks brook r',
-  queen: 'ферзь ферзя ферзем ферс ферз ферзи королева королеву queen queens q',
-  king: 'король короля королем king kings k',
-  pawn: 'пешка пешку пешкой пешки пешко pawn pawns pond pon',
-}, (k) => k as Role);
-
-/** Spoken names of the files. `weak` ones are also ordinary words: they count only right before a rank. */
-const FILES = table({
-  a: 'a а', b: 'b б бэ бе bee', c: 'c ц цэ це', d: 'd д дэ де dee', e: 'e э е',
-  f: 'f ф эф ef eff', g: 'g ж же жэ г гэ джи gee', h: 'h х аш эйч aitch ш',
-}, (k) => 'abcdefgh'.indexOf(k));
-const WEAK = table({
-  a: 'эй ay hey', b: 'би be в вэ ве', c: 'си с see sea she', d: 'ди the', e: 'ей и ee he йе её', f: 'if эфф', g: 'жи ге', h: 'ха хэ аж age each',
-}, (k) => 'abcdefgh'.indexOf(k));
-const RANKS = table({
-  1: '1 один одна раз one won', 2: '2 два две two too', 3: '3 три three tree free', 4: '4 четыре четыри four for', 5: '5 пять five',
-  6: '6 шесть six', 7: '7 семь seven', 8: '8 восемь eight ate',
-}, (k) => Number(k) - 1);
-
-const CAPTURE = new Set(words('бьет бьёт берет берёт бить взять взял забирает съел ест рубит takes take took captures capture x'));
-const CASTLE = /рокир|castl|о-о|o-o|0-0/;
-const SHORT = /коротк|king ?side|short/;
-const LONG = /длинн|queen ?side|long|o-o-o|о-о-о|0-0-0/;
-const COMMANDS: [RegExp, Command][] = [
-  [/^(назад|отмена|отмени( ход)?|верни( ход)?|ход назад|undo|take ?back|take it back|go back)$/, 'undo'],
-  [/^(новая (игра|партия)|заново|начать заново|new game|restart|start over)$/, 'new'],
-  [/^(да|ага|верно|правильно|yes|yeah|yep|correct|right)$/, 'yes'],
-  [/^(нет|не то|неверно|no|nope|wrong)$/, 'no'],
-  [/^(переверни( доску)?|flip( the)?( board)?)$/, 'flip'],
-];
-const PICK = [/^(1|один|первый|первая|первое|one|first|the first( one)?)$/, /^(2|два|второй|вторая|второе|two|second|the second( one)?)$/, /^(3|три|третий|третья|третье|three|third|the third( one)?)$/];
 
 type Token = { t: 'piece'; role: Role; sure: boolean } | { t: 'file'; v: number; weak: boolean } | { t: 'rank'; v: number } | { t: 'x' };
 
@@ -111,7 +72,7 @@ function tokenize(text: string): Token[] {
   const out: Token[] = [];
   const parts = text.match(/\p{L}+|\d/gu) ?? [];
   parts.forEach((w, i) => {
-    const role = PIECES.get(w), prev = out[out.length - 1], next = parts[i + 1] ?? '';
+    const role = PIECES.get(w)?.role, prev = out[out.length - 1], next = parts[i + 1] ?? '';
     if (role) { out.push({ t: 'piece', role, sure: true }); return; }
     if (CAPTURE.has(w)) { out.push({ t: 'x' }); return; }
     if (w === 'to') { if (prev?.t === 'file' && !RANKS.has(next)) out.push({ t: 'rank', v: 1 }); return; }
@@ -127,7 +88,7 @@ function tokenize(text: string): Token[] {
     // a misheard piece name: "плодья" -> ладья
     if (w.length >= 4 && !out.some((t) => t.t === 'piece')) {
       let best: Role | null = null, bestD = 3;
-      for (const [name, r] of PIECES) {
+      for (const [name, { role: r }] of PIECES) {
         if (name.length < 4) continue;
         const d = distance(w, name);
         if (d < bestD && d <= Math.max(1, Math.floor(w.length / 3))) { bestD = d; best = r; }
@@ -139,7 +100,16 @@ function tokenize(text: string): Token[] {
 }
 
 /** Nothing but chess words in it. */
-const known = (s: string) => (s.match(/\p{L}+|\d+/gu) ?? []).every((w) => PIECES.has(w) || FILES.has(w) || CAPTURE.has(w));
+const known = (s: string) => (s.match(/\p{L}+|\d+/gu) ?? []).every((w) => PIECES.has(w) || FILES.has(w) || CAPTURE.has(w) || FILLER.has(w)) && /\p{L}|\d/u.test(s);
+
+/** An unknown long word right before the square. */
+const strange = (s: string) => {
+  const w = s.match(/\p{L}+|\d/gu) ?? [], i = w.findLastIndex((x, k) => (FILES.has(x) || WEAK.has(x)) && RANKS.has(w[k + 1] ?? ''));
+  let k = i - 1;
+  while (k >= 0 && /^(to|on|the|на|в)$/.test(w[k]!)) k--;
+  const x = w[k] ?? '';
+  return x.length > 3 && ![PIECES, FILES, WEAK, RANKS, CAPTURE, FILLER].some((t) => t.has(x));
+};
 
 interface Ref { file?: number; rank?: number }
 const fits = (s: Square, r: Ref) => (r.file === undefined || squareFile(s) === r.file) && (r.rank === undefined || squareRank(s) === r.rank);
@@ -151,22 +121,24 @@ const alike = (f: number) => {
   return [...(ALIKE.find((g) => g[0] === name) ?? '')].slice(1).map((c) => 'abcdefgh'.indexOf(c));
 };
 
-export function clean(text: string): string {
-  return text.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\- ]+/gu, ' ').replace(/\s+/g, ' ').trim();
-}
+/** "Castle short", but not "castle e1": that is a rook. */
+const castling = (s: string) => /^(o o|о о|0 0)$/.test(s) || (CASTLE.test(s) && (LONG.test(s) || SHORT.test(s) || !/\bcastles?\b/.test(s) || !square(tokenize(s))));
+const square = (t: Token[]) => t.some((q, i) => q.t === 'file' && t[i + 1]?.t === 'rank');
 
 /** A piece is named, but no square yet: "knight", "knight of…" */
-export const unfinished = (text: string) => { const t = tokenize(clean(text)); return t.some((q) => q.t === 'piece' && q.sure) && !t.some((q) => q.t === 'rank'); };
+export const unfinished = (text: string) => { const s = clean(text), t = tokenize(s); return !castling(s) && t.some((q) => q.t === 'piece' && q.sure) && !t.some((q) => q.t === 'rank'); };
 
 export function parseSpeech(text: string, pos: Chess, asking = false): Heard {
   const s = clean(text);
   if (!s) return { kind: 'none' };
-  for (const [re, name] of COMMANDS) if (re.test(s)) return { kind: 'command', name };
-  if (asking) { const index = PICK.findIndex((re) => re.test(s)); if (index >= 0) return { kind: 'pick', index }; }
+  const name = command(s, asking);
+  if (name) return { kind: 'command', name };
+  if (asking) { const index = picked(s); if (index >= 0) return { kind: 'pick', index }; }
 
   const legal = legalMoves(pos);
-  if (CASTLE.test(s) || /^(o o|о о|0 0)$/.test(s)) {
+  if (castling(s)) {
     const side = LONG.test(s) ? 'q' : SHORT.test(s) ? 'k' : null;
+    if (!side && /^castles? ./.test(s) && !legal.some((m) => m.castle)) return { kind: 'none' };  // "Castle Ewan": a rook to e1?
     return decide(legal.filter((m) => m.castle && (!side || m.castle === side)), []);
   }
 
@@ -191,6 +163,8 @@ export function parseSpeech(text: string, pos: Chess, asking = false): Heard {
   const dest = full.length ? full[full.length - 1] : undefined;
   if (!dest && !victim) return { kind: 'none', more: known(s) };  // "knight": the rest has not been said yet
   const from = dest ? refs[refs.indexOf(dest) - 1] : refs[0];
+  // "force to f3": some piece was named, but not heard; it is not a pawn move then
+  if (!mover && !from && strange(s)) return { kind: 'none' };
 
   const pick = (o: { dest?: Ref; from?: Ref; role?: Role }) => legal.filter((m) =>
     (!o.role || m.role === o.role)
@@ -202,6 +176,7 @@ export function parseSpeech(text: string, pos: Chess, asking = false): Heard {
   // "e4" alone is a pawn move, as in chess notation; "e2 e4" may be any piece
   const role = mover ?? (from && from.file !== undefined && from.rank !== undefined ? undefined : 'pawn');
   const exact = pick({ dest, from, role });
+  if (CASTLE.test(s) && dest) exact.push(...legal.filter((m) => m.castle && fits(m.land, dest)));  // "castle g1": the rook or castling
   if (exact.length) return decide(exact, []);
 
   // "e2" with a piece of ours on it: the first half of "e2 e4"
