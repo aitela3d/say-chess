@@ -6,7 +6,8 @@ const words = (s: string) => s.split(' ');
 /** Lower case, no punctuation, "ё" as "е". */
 export function clean(text: string): string {
   return text.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\- ]+/gu, ' ').replace(/(fox|фокс)[ -](trot|трот)(?=[ \d]|$)/g, '$1$2').replace(/\s+/g, ' ')
-    .replace(/(\p{L}{3,} )2 ?(?=[a-h] ?[1-8]( |$))/gu, '$1to ').trim();  // "Knight 2F3"
+    .replace(/(\p{L}{3,} )2 ?(?=[a-h] ?[1-8]( |$))/gu, '$1to ')  // "Knight 2F3"
+    .replace(/([a-z]{3,} )2([1-8])(?= |$)/g, '$1to e$2').trim();  // "Pawn 24" is "pawn to e four"
 
 }
 

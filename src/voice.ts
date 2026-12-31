@@ -14,8 +14,8 @@ export interface VoiceEvents {
   onProgress(done: number): void;
   /** words of the phrase being spoken; they may still change */
   onText(text: string): void;
-  /** the speaker has paused: readings of the phrase and the words shown last. `early`: perhaps not finished, `first`: more() gives more readings */
-  onPhrase(readings: string[], shown: string, stage: 'early' | 'first' | 'all'): void;
+  /** the speaker has paused: readings of the phrase and the words shown last. `early`: perhaps not finished, `first`: more() gives more readings, `other`: what other() heard */
+  onPhrase(readings: string[], shown: string, stage: 'early' | 'first' | 'all' | 'other'): void;
   onLevel(level: number): void;
   onError(kind: 'mic' | 'load' | 'asr', detail: string): void;
 }
@@ -66,8 +66,8 @@ const QUIET_OFF_MS = 120_000;
 
 export class Voice {
   state: VoiceState = 'off';
-  /** the last phrase: seconds of audio and milliseconds to recognise it */
-  stats = { audio: 0, ms: 0 };
+  /** the last phrase: seconds of audio, milliseconds to recognise it, and how loud the room is next to the voice (0 to 1) */
+  stats = { audio: 0, ms: 0, noise: 0 };
   private worker: Worker | null = null;
   private loading: Promise<void> | null = null;
   private mic: { stream: MediaStream; ctx: AudioContext } | null = null;
@@ -105,13 +105,13 @@ export class Voice {
     this.set('ready');
   }
 
-  private fromWorker(m: { type: string; id: number; events: { type: string; words?: Word[]; open?: Word[]; tail?: Word[] }[]; ms: number; audio: number; text: string; readings: string[]; more: boolean; early?: boolean }) {
+  private fromWorker(m: { type: string; id: number; events: { type: string; words?: Word[]; open?: Word[]; tail?: Word[] }[]; ms: number; audio: number; noise: number; text: string; readings: string[]; more: boolean; early?: boolean; other?: boolean }) {
     if (m.type === 'error') { this.stop(); this.ev.onError('asr', m.text); return; }
     if (m.id !== this.id) return;  // a phrase that has already been played
     if (m.type === 'phrase') {
-      this.readings = m.more ? m.readings : [...this.readings, ...m.readings];
-      this.stats = { audio: m.audio, ms: m.ms + (m.more ? 0 : this.stats.ms) };
-      this.ev.onPhrase(this.readings, this.last, m.early ? 'early' : m.more ? 'first' : 'all');
+      this.readings = m.more || m.other ? m.readings : [...this.readings, ...m.readings];
+      this.stats = { audio: m.audio, noise: m.noise, ms: m.ms + (m.more ? 0 : this.stats.ms) };
+      this.ev.onPhrase(this.readings, this.last, m.other ? 'other' : m.early ? 'early' : m.more ? 'first' : 'all');
       return;
     }
     const join = (w: Word[] = []) => w.map((x) => x.text).join(' ');
@@ -164,8 +164,11 @@ export class Voice {
   /** Asks for more readings of the last phrase: they come as another onPhrase. */
   more() { this.worker?.postMessage({ type: 'more', id: this.id }); }
 
+  /** Listens to the last phrase once more, in the other language. */
+  other() { this.worker?.postMessage({ type: 'other', id: this.id, lang: this.lang === 'en' ? 'ru' : 'en' }); }
+
   /** The last phrase was a clear move: it helps to understand the next one. It stays in memory on this device. */
-  keep(piece: boolean) { this.worker?.postMessage({ type: 'keep', piece }); }
+  keep(piece: boolean, lang: 'en' | 'ru') { this.worker?.postMessage({ type: 'keep', piece, lang }); }
 
   feed(pcm: Float32Array) {
     if (this.state !== 'listening') return;

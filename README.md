@@ -32,8 +32,9 @@ A general speech model finds “e4” hard: it is half a second long and sounds 
 
 1. While you speak, TinyASR's streaming session shows the words. The model also tells when you have finished, even in a noisy room (`src/asr.worker.ts`).
 2. A full-context pass then reads the phrase. It gets hint words (TinyASR's own context biasing: knight, bishop, castle…) and hears your previous move right before the new one, so it already knows your voice and the subject. That recording stays in memory and is replaced as you play.
-3. If the result is not clear, the phrase is read twice more in slightly different ways.
-4. `src/match.ts` compares all readings with the moves that are legal now, by how they sound. A clear match is played, a doubtful one is asked about, and ordinary talk is left alone. Commands are found the same way, even when they are said in the other language. `npm test` checks it.
+3. If the result is not clear, the phrase is read again in other ways. In one of them the model hears the phrase three times in a row: a short “e4” that it missed at first is often found the third time.
+4. `src/match.ts` compares all readings with the moves that are legal now, by how they sound. A clear match is played, a doubtful one is asked about, and ordinary talk is left alone. Commands are found the same way. `npm test` checks it.
+5. If nothing fits, the phrase is read in the other language (English or Russian). Only a clear move or command counts there, so “knight f3” and «конь эф три» usually work without switching. In a loud room the app still mishears about every third move.
 
 ## Run it
 ```bash

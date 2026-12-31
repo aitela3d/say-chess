@@ -177,15 +177,18 @@ export function order(readings: string[], lang: Lang): { name: Command; cost: nu
   return ALL[lang].map((o) => ({ ...o, cost: said.reduce((sum, s) => sum + unlike(s, o.way), 0) / said.length })).reduce((a, b) => (b.cost < a.cost ? b : a));
 }
 
-export const LIMITS = { sure: .12, play: .28, lead: .08, ask: .4, near: .1, vote: .15, doubt: .25, order: .3, foreign: .42, fresh: .25 };
+export const LIMITS = { sure: .12, play: .28, lead: .08, ask: .4, near: .1, weak: .3, loud: .06, long: { en: 1.6, ru: 1.9 }, vote: .15, doubt: .25, order: .3, foreign: .42, fresh: .25 };
 
 /**
  * What the player said, from one or more readings of the same phrase. `sure` means that no more readings are needed,
- * `wait` that the square may still be coming.
+ * `wait` that the square may still be coming. `noise`: how loud the room is next to the voice, 0 to 1.
  * A clear move is played, a doubtful one is asked about, and talk that sounds like no move is left alone.
  */
-export function understand(readings: string[], pos: Chess, lang: Lang, asking = false): { heard: Heard; sure: boolean; wait?: boolean } {
+export function understand(readings: string[], pos: Chess, lang: Lang, asking = false, noise = 0): { heard: Heard; sure: boolean; wait?: boolean } {
+  const blank = readings.filter((r) => !r).length;
   readings = readings.filter((r) => r);
+  // in a loud room, "a3" in one reading and nothing in the others is too little to move a pawn: ask
+  const thin = noise > LIMITS.loud && blank > 1 && readings.length === 1;
   const half = (r: string) => { const p = parseSpeech(r, pos, asking); return p.kind === 'none' && p.more; };
   const whole = readings.filter((r) => !half(r));
   if (!whole.length) return { heard: { kind: 'none', more: readings.length > 0 }, sure: false };
@@ -200,7 +203,7 @@ export function understand(readings: string[], pos: Chess, lang: Lang, asking = 
   const ranked = match(readings, pos, lang), top = ranked[0], o = order(readings, lang);
   if (parsed.every((p) => p.kind !== 'move') && o.cost <= (o.foreign ? LIMITS.foreign : o.name === 'new' ? LIMITS.fresh : LIMITS.order) && o.cost < (top?.cost ?? 1)) return { heard: { kind: 'command', name: o.name }, sure: false };
   if (!top) return { heard: { kind: 'none' }, sure: false };
-  if (first.kind === 'move' && uci(first.move) === uci(top.move) && top.cost <= LIMITS.sure) return { heard: first, sure: true };
+  if (first.kind === 'move' && uci(first.move) === uci(top.move) && top.cost <= LIMITS.sure && !(thin && first.move.role === 'pawn' && !first.move.captured)) return { heard: first, sure: true };
   if (first.kind === 'choice' && !first.guess && first.moves.some((m) => uci(m) === uci(top.move)) && top.cost <= LIMITS.sure) return { heard: first, sure: true };
 
   // what the words say outright counts on top of how they sound
@@ -211,12 +214,36 @@ export function understand(readings: string[], pos: Chess, lang: Lang, asking = 
   // "queen h5" when the queen cannot go there: never play something else instead
   const wait = (halves + readings.filter(unfinished).length) * 2 > total;
   const clear = parsed.filter((p) => p.kind === 'illegal' || (p.kind === 'choice' && p.guess)).length, impossible = clear * 2 > parsed.length;
-  if (!impossible && best.score <= LIMITS.play && (!rival || rival.score - best.score >= (best.score <= .04 ? .04 : LIMITS.lead))) return { heard: { kind: 'move', move: best.move }, sure: false, wait };
+  // "pawn four": the letter is lost, so several moves fit
+  const vague = readings.filter((r) => { const w = clean(r).match(/\p{L}+|\d+/gu) ?? []; return w.length === 2 && w[0]!.length > 1 && PIECES.has(w[0]!) && RANKS.has(w[1]!); }).length * 2 > readings.length;
+  const weak = vague ? (rival?.score ?? 1) - best.score < LIMITS.weak : thin && best.move.role === 'pawn' && !best.move.captured;
+  if (!impossible && !weak && best.score <= LIMITS.play && (!rival || rival.score - best.score >= (best.score <= .04 ? .04 : LIMITS.lead))) return { heard: { kind: 'move', move: best.move }, sure: false, wait };
   if (best.score <= (impossible ? LIMITS.doubt : LIMITS.ask)) {
-    const seen = new Set<string>(), moves = scored.filter((m) => m.score <= best.score + LIMITS.near && !seen.has(uci(m.move)) && seen.add(uci(m.move))).slice(0, 3).map((m) => m.move);
+    const seen = new Set<string>(), moves = scored.filter((m) => m.score <= best.score + (weak ? LIMITS.weak : LIMITS.near) && !seen.has(uci(m.move)) && seen.add(uci(m.move))).slice(0, 3).map((m) => m.move);
     return { heard: { kind: 'choice', moves, guess: true }, sure: false, wait };
   }
   return { heard: impossible ? { kind: 'illegal' } : { kind: 'none', more: halves > 0 || readings.some(unfinished) }, sure: false };
+}
+
+/** What to judge a phrase by. The words shown while speaking are weak evidence: they count when nothing else was heard, or next to a single reading (`all`: no more readings will come). */
+export function evidence(readings: string[], shown: string, all: boolean): string[] {
+  const n = readings.filter((r) => r).length;
+  if (!shown || n > 1 || (n && !(all && readings.length > 1))) return readings;
+  return n ? [...readings, shown] : [shown];
+}
+/** Only a square was heard in a phrase too long for it: «лошадь эф три» may leave just "F3" to an English ear. */
+export const scrap = (h: Heard, said: string[], seconds: number, lang: Lang) =>
+  seconds > LIMITS.long[lang] && h.kind === 'move' && h.move.role === 'pawn' && !h.move.captured && said.every((r) => (clean(r).match(/\p{L}+|\d+/gu) ?? []).length < 3);
+/** Not understood, or only a guess: the phrase may have been said in the other language. */
+export const unclear = (h: Heard, wait: boolean | undefined, seconds: number, lang: Lang) =>
+  !wait && ((h.kind === 'none' && (!h.more || seconds > LIMITS.long[lang])) || h.kind === 'illegal' || (h.kind === 'choice' && h.guess));
+/** A phrase listened to in the other language: only a clear move or command counts. A pawn must be heard without any doubt, because talk is full of short words like "e4". */
+export function foreign(readings: string[], pos: Chess, lang: Lang, asking = false, noise = 0): Heard | null {
+  if (!readings.some((r) => r)) return null;
+  const { heard: h, sure, wait } = understand(readings, pos, lang, asking, noise);
+  if (wait) return null;
+  if (h.kind === 'command' || h.kind === 'pick') return h;
+  return h.kind === 'move' && (sure || h.move.role !== 'pawn') ? h : null;
 }
 
 const TITLE: Record<Lang, { k: string; q: string; takes: string }> = {

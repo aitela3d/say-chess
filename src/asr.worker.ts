@@ -19,11 +19,12 @@ function open() {
 // The words shown while speaking come from the streaming session. The move is decided by full-context passes over the whole
 // phrase. Three things make them work for phrases as short as "e4": hint words (TinyASR's own context biasing), the
 // player's previous move played to the model right before the new one, and other readings of the same sound when in doubt.
-const RATE = 16000, MAX = RATE * 12, FRAME = 320;
+const RATE = 16000, MAX = RATE * 12, FRAME = 320, LONGEST = 4;  // no move takes more than 4 s to say
 const HINTS: Record<string, string> = { en: 'Knight Bishop Rook Queen King Pawn takes Castle kingside queenside', ru: 'Конь Слон Ладья Ферзь Король Пешка бьёт рокировка короткая длинная Лошадь Лошадка Офицер Тура Башня Дама Дамка Королева Солдат' };
 let phrase: Float32Array[] = [], len = 0, floor = 0.004, voiced = 0, silent = 0, pending = false, held = false, words = false;
 let quiet = 0, paused = 0;  // samples since the model last reported a pause, and pauses reported in a row
 let cut: Float32Array = new Float32Array(0);  // the phrase being decided on
+let noise = 0;  // how loud the room is next to that phrase, 0 to 1
 const kept: Record<string, { pcm: Float32Array; piece: boolean }> = {};  // a move this player has already said, by language
 function forget() { held = false; words = false; phrase = []; len = 0; voiced = 0; silent = 0; pending = false; quiet = RATE * 99; paused = 0; }
 
@@ -44,8 +45,9 @@ function faster(pcm: Float32Array, k: number) {
 function speech(): Float32Array {
   const pcm = join(...phrase), n = Math.floor(pcm.length / FRAME), level: number[] = [];
   for (let i = 0; i < n; i++) { let s = 0; for (let j = i * FRAME; j < (i + 1) * FRAME; j++) s += pcm[j]! ** 2; level.push(Math.sqrt(s / FRAME)); }
-  const sorted = [...level].sort((a, b) => a - b), noise = sorted[Math.floor(n * 0.15)] ?? 0, peak = Math.max(...level.slice(-150), 0);
-  const limit = Math.max(noise * 1.5, peak * 0.07), gap = held ? 90 : 25, runs: [number, number][] = [];
+  const sorted = [...level].sort((a, b) => a - b), still = sorted[Math.floor(n * 0.15)] ?? 0, peak = Math.max(...level.slice(-150), 0);
+  noise = still / (peak || 1);
+  const limit = Math.max(still * 1.5, peak * 0.07), gap = held ? 90 : 25, runs: [number, number][] = [];
   for (let i = n - 1, end = -1, last = 0; i >= -1; i--) {
     if (i >= 0 && level[i]! >= limit) { if (end < 0) { if (runs.length && runs[0]![0] - i > gap) break; end = i; } last = i; }
     else if (end >= 0 && (i < 0 || last - i > 8)) { runs.unshift([last, end]); end = -1; }
@@ -77,7 +79,8 @@ function read(pcm: Float32Array, from = 0): string {
   return found.filter((w) => (w.start + w.end) / 2 > from).map((w) => w.text).join(' ');
 }
 const plain = () => read(join(zeros(1), cut, zeros(1)));
-const again = () => read(join(zeros(0.3), cut, cut, zeros(0.3)), 0.3 + cut.length / RATE);
+/** The same phrase three times in a row: the model often misses "e4" when it is said once, and hears it the third time. */
+const thrice = () => read(join(zeros(0.3), cut, cut, cut, zeros(0.3)), 0.3 + 2 * cut.length / RATE);
 const quick = () => read(join(zeros(0.3), faster(cut, 1.13), zeros(0.3)));
 function afterKept(): string {
   const k = kept[lang]!.pcm;
@@ -140,15 +143,22 @@ self.onmessage = async (ev: MessageEvent) => {
       if (end) {
         const t = performance.now(); cut = speech();
         const text = kept[lang] ? afterKept() : plain();
-        post({ type: 'phrase', id: m.id, readings: [text], more: true, early: end === 'maybe', ms: performance.now() - t, audio: cut.length / RATE });
+        post({ type: 'phrase', id: m.id, readings: [text], more: true, early: end === 'maybe', ms: performance.now() - t, audio: cut.length / RATE, noise });
         if (text || words) held = true; else if (end === 'yes') forget();
       }
     } else if (m.type === 'more') {
-      const t = performance.now(), readings = kept[lang] ? [plain(), quick()] : [again(), quick()];
-      post({ type: 'phrase', id: m.id, readings, more: false, ms: performance.now() - t, audio: cut.length / RATE });
+      const t = performance.now(), short = cut.length < RATE * LONGEST, readings = [...(short ? [thrice()] : []), ...(kept[lang] || !short ? [plain()] : []), quick()];
+      post({ type: 'phrase', id: m.id, readings, more: false, ms: performance.now() - t, audio: cut.length / RATE, noise });
+    } else if (m.type === 'other') {
+      // the same sound, listened to in the other language
+      const t = performance.now(), own = lang;
+      lang = m.lang;
+      const readings = cut.length < RATE * LONGEST ? [plain(), thrice(), quick()] : [];
+      lang = own;
+      post({ type: 'phrase', id: m.id, readings, more: false, other: true, ms: performance.now() - t, audio: cut.length / RATE, noise });
     } else if (m.type === 'keep') {
-      const sec = cut.length / RATE, old = kept[lang];
-      if (sec > 0.5 && sec < 3 && (m.piece || !old?.piece)) kept[lang] = { pcm: cut, piece: m.piece };
+      const sec = cut.length / RATE, old = kept[m.lang];
+      if (sec > 0.5 && sec < 3 && (m.piece || !old?.piece)) kept[m.lang] = { pcm: cut, piece: m.piece };
     } else if (m.type === 'stop') {
       close(); forget();
     }

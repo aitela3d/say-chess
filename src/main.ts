@@ -11,7 +11,7 @@ import type { NormalMove, Role } from 'chessops/types';
 import { makeSquare, parseSquare, parseUci } from 'chessops/util';
 import { Engine, type Level } from './engine';
 import { playSound, wakeSound } from './sound';
-import { tidy, understand } from './match';
+import { evidence, foreign, scrap, tidy, unclear, understand } from './match';
 import { legalMoves, type Heard, type Legal } from './parse';
 import { TEXT } from './text';
 import { modelIsHere, Voice } from './voice';
@@ -65,15 +65,23 @@ function onWords(text: string) {
   $('heard').textContent = heard; $('heard').className = 'live'; $('note').textContent = note; $('note').className = '';
 }
 
+let own: [string[], string, boolean] | null = null;  // what was heard in the language of the game, while the other one is tried
 /** The player has paused: play the move, ask, or wait for the rest of the phrase. */
-function onPhrase(readings: string[], shown: string, stage: 'early' | 'first' | 'all') {
-  const said = readings.filter((r) => r);
-  if (!said.length && shown) said.push(shown);
-  if (said.length) clearTimeout(settle);
-  const { heard: h, sure, wait } = understand(said, pos, lang, choices.length > 0), text = said[0] ?? '';
+function onPhrase(readings: string[], shown: string, stage: 'early' | 'first' | 'all' | 'other') {
+  if (stage === 'other') {
+    const other: Lang = lang === 'en' ? 'ru' : 'en', f = foreign(readings, pos, other, choices.length > 0, voice.stats.noise);
+    if (f && f.kind !== 'none' && (myTurn() || f.kind === 'command') && !(own?.[2] && f.kind === 'move' && f.move.role === 'pawn')) { clearTimeout(settle); return act(f, readings.find((r) => r) ?? '', other); }
+    if (!own) return;
+    [readings, shown] = own;
+  }
+  const faint = !readings.some((r) => r), said = evidence(readings, shown, stage === 'all' || stage === 'other'), text = said.find((r) => r) ?? '';
+  if (text) clearTimeout(settle);
+  const { heard: h, sure, wait } = understand(said, pos, lang, choices.length > 0, voice.stats.noise);
+  const { audio } = voice.stats, part = scrap(h, said, audio, lang);
+  if (stage === 'all' ? faint || part || unclear(h, wait, audio, lang) : stage === 'first' && part && sure && !faint) { own = [readings, shown, part]; return voice.other(); }
   if (!myTurn() && h.kind !== 'command') return stage === 'early' ? undefined : voice.listen();
   if (stage === 'early' && (h.kind === 'command' || h.kind === 'pick')) return;  // short words may be the beginning of a move
-  if (!sure && stage !== 'all') return stage === 'first' ? voice.more() : undefined;
+  if ((!sure || faint || part) && (stage === 'early' || stage === 'first')) return stage === 'first' ? voice.more() : undefined;
   if (h.kind === 'none') {
     if (!text) { if (!choices.length && performance.now() - knocked > 2000) say(live ? '' : heard, t.again); return; }
     onWords(text);
@@ -86,7 +94,7 @@ function onPhrase(readings: string[], shown: string, stage: 'early' | 'first' | 
   act(h, text);
 }
 
-function act(h: Exclude<Heard, { kind: 'none' }>, text: string) {
+function act(h: Exclude<Heard, { kind: 'none' }>, text: string, by: Lang = lang) {
   const asking = choices.length > 0;
   voice.listen();
   if (h.kind === 'command') {
@@ -105,7 +113,7 @@ function act(h: Exclude<Heard, { kind: 'none' }>, text: string) {
     return say('', myTurn() ? t.your : t.think);
   }
   if (h.kind === 'pick') { const m = choices[h.index]; return m ? play(m, true) : render(); }
-  if (h.kind === 'move') { voice.keep(h.move.role !== 'pawn'); return play(h.move, true); }
+  if (h.kind === 'move') { voice.keep(h.move.role !== 'pawn', by); return play(h.move, true); }
   if (h.kind === 'choice') { choices = h.moves; guess = h.guess; return say(tidy(text, pos, lang), h.moves.length === 1 ? t.mean : t.which); }
   choices = []; say(tidy(text, pos, lang), t.illegal, true); tg?.HapticFeedback?.notificationOccurred('error');
 }

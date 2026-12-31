@@ -1,7 +1,7 @@
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { describe, expect, it } from 'vitest';
-import { tidy, understand } from '../src/match';
+import { evidence, foreign, scrap, tidy, unclear, understand } from '../src/match';
 import { parseSpeech, uci } from '../src/parse';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -79,6 +79,30 @@ describe('commands in many words', () => {
     ['Второй вариант', '#1'], ['The first one', '#0'], ['Номер три', '#2'], ['Отмена', '/no'], ['Okay', '/yes'],
   ])('%s', (text, want) => expect(say(text)).toBe(want));
   it.each(['Сначала', 'Ещё раз', 'Сложно', 'Easy', 'Hard', 'Do you speak English?', 'What language is this?', 'Какой красивый язык', 'One more game after this', 'Ещё одна партия после этой', 'Good game', 'Красивая доска', 'I love this board', 'Это была ошибка', 'Вид'])('is not a command: %s', (text) => { const h = parseSpeech(text, at(START)); expect(h.kind).not.toBe('command'); });
+});
+
+describe('a phrase in the other language', () => {
+  const three = (t: string) => [t, t, t], heard = (r: string[], l: 'en' | 'ru', asking = false) => { const h = foreign(r, at(START), l, asking); return h?.kind === 'move' ? uci(h.move) : h?.kind === 'command' ? '/' + h.name : h?.kind ?? null; };
+  it('takes a clear move or command', () => { expect(heard(three('Конь эф три.'), 'ru')).toBe('g1f3'); expect(heard(three('Knight F3.'), 'en')).toBe('g1f3'); expect(heard(three('Смени язык.'), 'ru')).toBe('/lang'); expect(heard(['Поменяй язык на русский.', '', 'Поменяй язык на русский.'], 'ru')).toBe('/lang-ru'); });
+  it('leaves anything else alone', () => { for (const t of ['Он боролся.', 'Конь', 'Какая погода', 'Е', '']) expect(heard(three(t), 'ru')).toBe(null); });
+  it('takes yes and no only as an answer', () => { expect(heard(three('Да.'), 'ru')).toBe(null); expect(heard(three('Да.'), 'ru', true)).toBe('/yes'); });
+  it('is tried only when the phrase is not understood', () => { const u = (r: string, l: 'en' | 'ru') => { const x = understand(three(r), at(START), l); return unclear(x.heard, x.wait, 1.2, l); }; expect(u('Knight f3.', 'en')).toBe(false); expect(u('Knight', 'en')).toBe(false); expect(u('New game.', 'en')).toBe(false); expect(u('For many years.', 'en')).toBe(true); });
+});
+
+it('does not trust a lone square in a long phrase', () => {
+  const s = (t: string, sec: number, l: 'en' | 'ru' = 'en') => scrap(understand([t, t, t], at(START), l).heard, [t, t, t], sec, l);
+  expect(s('F3.', 2)).toBe(true); expect(s('F3.', 1.4)).toBe(false); expect(s('Pawn to F3.', 2)).toBe(false); expect(s('E2, E4.', 2)).toBe(false); expect(s('Knight F3.', 2)).toBe(false);
+});
+
+it.each([['Pawn 24.', 'en', 'e2e4'], ['Pawn 23.', 'en', 'e2e3'], ['Knight 2F3', 'en', 'g1f3']] as [string, 'en' | 'ru', string][])('hears "to" in %s', (t, l, want) => { const h = understand([t, t, t], at(START), l).heard; expect(h.kind === 'move' && uci(h.move)).toBe(want); });
+it.each([['Пешка 4.', 'ru'], ['Soldier 4.', 'en'], ['Soldier 4.', 'ru'], ['Конь 3.', 'ru']] as [string, 'en' | 'ru'][])('asks when the letter is lost: %s', (t, l) => { expect(understand([t, t, t], at(START), l).heard.kind).toBe('choice'); });
+
+describe('one reading out of four', () => {
+  const kind = (r: string[], noise: number) => understand(r, at(START), 'en', false, noise).heard.kind;
+  it('is enough for a pawn in a quiet room, not in a loud one', () => { expect(kind(['', 'A3.', '', ''], .03)).toBe('move'); expect(kind(['', 'A3.', '', ''], .09)).toBe('choice'); expect(kind(['', 'A3.', 'A3.', ''], .09)).toBe('move'); expect(kind(['A3.'], .09)).toBe('move'); });
+  it('offers the pawns that sound alike', () => { const h = understand(['', 'D3.', '', ''], at(START), 'en', false, .09).heard; expect(h.kind === 'choice' && h.moves.map(uci)).toContain('d2d3'); expect(h.kind === 'choice' && h.moves.length).toBeGreaterThan(1); });
+  it('is checked against the words on the screen', () => { expect(kind(evidence(['', 'A3.', '', ''], 'A3', true), .09)).toBe('move'); expect(evidence(['', 'A3.'], 'A3', false)).toEqual(['', 'A3.']); expect(evidence(['', ''], 'A3', true)).toEqual(['A3']); expect(evidence(['A3.', 'A3.', ''], 'H3', true)).toEqual(['A3.', 'A3.', '']); expect(evidence(['A3.'], 'H3', false)).toEqual(['A3.']); });
+  it('is not enough in the other language', () => { expect(foreign(['', 'А3.', ''], at(START), 'ru', false, .09)).toBe(null); });
 });
 
 describe('what it sounds like', () => {
