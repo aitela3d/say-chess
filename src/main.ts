@@ -72,6 +72,7 @@ function onPhrase(readings: string[], shown: string, stage: 'early' | 'first' | 
   if (said.length) clearTimeout(settle);
   const { heard: h, sure, wait } = understand(said, pos, lang, choices.length > 0), text = said[0] ?? '';
   if (!myTurn() && h.kind !== 'command') return stage === 'early' ? undefined : voice.listen();
+  if (stage === 'early' && (h.kind === 'command' || h.kind === 'pick')) return;  // short words may be the beginning of a move
   if (!sure && stage !== 'all') return stage === 'first' ? voice.more() : undefined;
   if (h.kind === 'none') {
     if (!text) { if (!choices.length && performance.now() - knocked > 2000) say(live ? '' : heard, t.again); return; }

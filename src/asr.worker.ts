@@ -20,7 +20,7 @@ function open() {
 // phrase. Three things make them work for phrases as short as "e4": hint words (TinyASR's own context biasing), the
 // player's previous move played to the model right before the new one, and other readings of the same sound when in doubt.
 const RATE = 16000, MAX = RATE * 12, FRAME = 320;
-const HINTS: Record<string, string> = { en: 'Knight Bishop Rook Queen King Pawn takes Castle kingside queenside Horse Tower Soldier', ru: 'Конь Слон Ладья Ферзь Король Пешка бьёт рокировка короткая длинная Лошадь Лошадка Офицер Тура Башня Дама Дамка Королева Солдат' };
+const HINTS: Record<string, string> = { en: 'Knight Bishop Rook Queen King Pawn takes Castle kingside queenside', ru: 'Конь Слон Ладья Ферзь Король Пешка бьёт рокировка короткая длинная Лошадь Лошадка Офицер Тура Башня Дама Дамка Королева Солдат' };
 let phrase: Float32Array[] = [], len = 0, floor = 0.004, voiced = 0, silent = 0, pending = false, held = false, words = false;
 let quiet = 0, paused = 0;  // samples since the model last reported a pause, and pauses reported in a row
 let cut: Float32Array = new Float32Array(0);  // the phrase being decided on

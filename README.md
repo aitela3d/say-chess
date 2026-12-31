@@ -31,7 +31,7 @@ All the words are in `src/words.ts`.
 A general speech model finds “e4” hard: it is half a second long and sounds like “he fought”. So the app helps it.
 
 1. While you speak, TinyASR's streaming session shows the words. The model also tells when you have finished, even in a noisy room (`src/asr.worker.ts`).
-2. A full-context pass then reads the phrase. It gets hint words (TinyASR's own context biasing: knight, horse, bishop, castle…) and hears your previous move right before the new one, so it already knows your voice and the subject. That recording stays in memory and is replaced as you play.
+2. A full-context pass then reads the phrase. It gets hint words (TinyASR's own context biasing: knight, bishop, castle…) and hears your previous move right before the new one, so it already knows your voice and the subject. That recording stays in memory and is replaced as you play.
 3. If the result is not clear, the phrase is read twice more in slightly different ways.
 4. `src/match.ts` compares all readings with the moves that are legal now, by how they sound. A clear match is played, a doubtful one is asked about, and ordinary talk is left alone. Commands are found the same way, even when they are said in the other language. `npm test` checks it.
 

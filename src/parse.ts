@@ -132,7 +132,8 @@ export function parseSpeech(text: string, pos: Chess, asking = false): Heard {
   const s = clean(text);
   if (!s) return { kind: 'none' };
   const name = command(s, asking);
-  if (name) return { kind: 'command', name };
+  if (name && (asking || (name !== 'yes' && name !== 'no'))) return { kind: 'command', name };  // "No" may be a lost "Kn…"
+  if (name) return { kind: 'none' };
   if (asking) { const index = picked(s); if (index >= 0) return { kind: 'pick', index }; }
 
   const legal = legalMoves(pos);
